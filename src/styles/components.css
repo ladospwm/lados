@@ -2016,9 +2016,76 @@ img.details-icon {
 
 .custom-field-row {
   display: grid;
-  grid-template-columns: minmax(110px, 0.8fr) minmax(150px, 1.2fr) auto auto;
+  grid-template-columns: minmax(110px, 0.8fr) minmax(150px, 1.2fr) auto auto auto;
   align-items: center;
   gap: 6px;
+}
+
+/* Empty slot so a field without a generator still lines up with the others. */
+.custom-field-spacer {
+  width: 0;
+}
+
+/* A multiline value gets its own full-width row, below the name and buttons. */
+.custom-field-row.multiline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.custom-field-row.multiline > input:first-child {
+  flex: 1 1 160px;
+}
+
+.custom-field-row.multiline .input-group {
+  flex: 1 1 100%;
+  order: 5;
+}
+
+.custom-field-row.multiline textarea {
+  resize: vertical;
+}
+
+/* Template picker */
+.template-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.template-group h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+}
+
+.template-card:hover {
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+}
+
+.template-card .muted {
+  font-size: 12px;
 }
 
 .icon-grid {

@@ -22,7 +22,7 @@ use serde::Serialize;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::models::{CustomIcon, DeletedObject, Entry, EntryContent, EntryRevision, Folder, MAX_HISTORY, Vault};
+use crate::models::{field_key, CustomField, CustomIcon, DeletedObject, Entry, EntryContent, EntryRevision, Folder, MAX_HISTORY, Vault};
 
 /// Ids that share a key, split by origin: the ones found only in the local copy and the ones
 /// found only in the remote copy.
@@ -442,8 +442,66 @@ fn combine(base: &EntryContent, preferred: &EntryContent, other: &EntryContent) 
         notes: pick(&base.notes, &preferred.notes, &other.notes),
         expiration_date: pick(&base.expiration_date, &preferred.expiration_date, &other.expiration_date),
         icon: pick(&base.icon, &preferred.icon, &other.icon),
-        custom_fields: pick(&base.custom_fields, &preferred.custom_fields, &other.custom_fields),
+        template: pick(&base.template, &preferred.template, &other.template),
+        schema_version: base.schema_version.max(preferred.schema_version).max(other.schema_version),
+        custom_fields: merge_custom_fields(&base.custom_fields, &preferred.custom_fields, &other.custom_fields),
     }
+}
+
+/// Like `pick`, but for a field that may be absent (added or removed on one side).
+fn pick_opt<T: Clone + PartialEq>(base: Option<&T>, preferred: Option<&T>, other: Option<&T>) -> Option<T> {
+    if preferred == other {
+        preferred.cloned()
+    } else if preferred == base {
+        other.cloned()
+    } else {
+        preferred.cloned()
+    }
+}
+
+/// Merges custom fields by their stable key, not by the editable label, so two
+/// copies that edit different fields both keep their change. Order follows
+/// `preferred`, then any field only `other` has.
+fn merge_custom_fields(base: &[CustomField], preferred: &[CustomField], other: &[CustomField]) -> Vec<CustomField> {
+    use std::collections::BTreeMap;
+
+    fn index(fields: &[CustomField]) -> BTreeMap<String, &CustomField> {
+        fields
+            .iter()
+            .map(|field| {
+                let key = if field.key.trim().is_empty() {
+                    field_key(&field.name)
+                } else {
+                    field.key.clone()
+                };
+                (key, field)
+            })
+            .collect()
+    }
+
+    let base_map = index(base);
+    let preferred_map = index(preferred);
+    let other_map = index(other);
+
+    let mut keys: Vec<String> = preferred_map.keys().cloned().collect();
+    for key in other_map.keys() {
+        if !preferred_map.contains_key(key) {
+            keys.push(key.clone());
+        }
+    }
+
+    let mut merged = Vec::with_capacity(keys.len());
+    for key in keys {
+        let chosen = pick_opt(
+            base_map.get(&key).copied(),
+            preferred_map.get(&key).copied(),
+            other_map.get(&key).copied(),
+        );
+        if let Some(field) = chosen {
+            merged.push(field);
+        }
+    }
+    merged
 }
 
 /// Two entries with different ids but identical content in the same folder, each coming from
@@ -569,6 +627,43 @@ mod tests {
         assert_eq!(outcome.report.conflicts_resolved, 0);
         assert!(outcome.report.folder_conflicts.is_empty());
         assert_eq!(outcome.vault.folder(work).unwrap().name, "Work-A");
+    }
+
+    #[test]
+    fn custom_fields_merge_by_key_not_by_whole_list() {
+        let base = vec![
+            CustomField::named("Host", "old-host", false),
+            CustomField::named("Port", "5432", false),
+        ];
+        // Local edits the host; remote edits the port. Both changes must survive.
+        let mut local = base.clone();
+        local[0].value = "new-host".into();
+        let mut remote = base.clone();
+        remote[1].value = "6543".into();
+
+        let merged = merge_custom_fields(&base, &local, &remote);
+        let value_of = |key: &str| {
+            merged
+                .iter()
+                .find(|field| field.key == key)
+                .map(|field| field.value.as_str())
+                .unwrap()
+        };
+        assert_eq!(value_of("host"), "new-host");
+        assert_eq!(value_of("port"), "6543");
+    }
+
+    #[test]
+    fn a_custom_field_removed_on_one_side_stays_removed() {
+        let base = vec![
+            CustomField::named("Host", "h", false),
+            CustomField::named("Port", "5432", false),
+        ];
+        let preferred = vec![CustomField::named("Host", "h", false)]; // Port removed
+        let other = base.clone(); // unchanged
+
+        let merged = merge_custom_fields(&base, &preferred, &other);
+        assert!(merged.iter().all(|field| field.key != "port"));
     }
 
     #[test]

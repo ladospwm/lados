@@ -6,6 +6,14 @@ use zeroize::Zeroize;
 
 use crate::error::{Error, Result};
 
+/// Entry-level schema version. Only bumped when an entry needs a migration that
+/// cannot be derived from the data itself.
+pub const ENTRY_SCHEMA_VERSION: u16 = 1;
+
+/// The template id plain logins use; also the fallback for entries saved before
+/// templates existed.
+pub const DEFAULT_TEMPLATE: &str = "login";
+
 /// Folds text to a forgiving form for search: decomposed, lower case, and without combining marks.
 /// So `é` matches whether it is stored precomposed or as `e` + accent, and a plain `e` matches both.
 /// Entries imported from macOS — which stores names decomposed — used to be unfindable by an
@@ -44,14 +52,89 @@ pub struct CustomIcon {
     pub data: String,
 }
 
-/// Extra information attached to an entry, such as a PIN or a security answer.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Zeroize)]
+/// How a custom field is rendered and validated. Secrecy is still `protected`;
+/// this only describes the value's shape.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum FieldKind {
+    #[default]
+    Text,
+    Multiline,
+    Url,
+    Email,
+    Number,
+    Date,
+    Ip,
+    Port,
+}
+
+/// Extra information attached to an entry, such as a PIN or a security answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Zeroize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct CustomField {
+    /// Stable identity, independent of the editable label. Filled on load for
+    /// fields saved before keys existed (see `field_key`). Merge and search use it.
+    pub key: String,
     pub name: String,
     pub value: String,
     /// Protected fields are masked in the interface, like passwords.
     pub protected: bool,
+    /// How the value is shown and validated. Not secret, so not zeroized.
+    #[zeroize(skip)]
+    pub kind: FieldKind,
+    /// The password generator may fill this field.
+    pub generate: bool,
+}
+
+/// A stable, readable key derived from a label. Only used when a field has no key
+/// yet (old entries, importers); a user's existing key is never rewritten when the
+/// label changes.
+pub fn field_key(label: &str) -> String {
+    let mut key = String::new();
+    let mut gap = true;
+    for ch in label.chars() {
+        if ch.is_alphanumeric() {
+            key.extend(ch.to_lowercase());
+            gap = false;
+        } else if !gap {
+            key.push('-');
+            gap = true;
+        }
+    }
+    let key = key.trim_matches('-');
+    if key.is_empty() { "field".to_string() } else { key.to_string() }
+}
+
+impl CustomField {
+    /// A field with a key derived from its label. Importers and tests use this.
+    pub fn named(name: impl Into<String>, value: impl Into<String>, protected: bool) -> Self {
+        let name = name.into();
+        Self {
+            key: field_key(&name),
+            name,
+            value: value.into(),
+            protected,
+            kind: FieldKind::Text,
+            generate: false,
+        }
+    }
+
+    /// Sets a key if there is none, and keeps keys unique within an entry.
+    fn ensure_key(&mut self, seen: &mut Vec<String>) {
+        let base = if self.key.trim().is_empty() {
+            field_key(&self.name)
+        } else {
+            self.key.trim().to_string()
+        };
+        let mut key = base.clone();
+        let mut suffix = 2;
+        while seen.iter().any(|existing| existing == &key) {
+            key = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        seen.push(key.clone());
+        self.key = key;
+    }
 }
 
 /// Everything the user can edit on an entry. Previous versions are kept in its history.
@@ -67,6 +150,12 @@ pub struct EntryContent {
     pub expiration_date: Option<NaiveDate>,
     #[zeroize(skip)]
     pub icon: Option<Icon>,
+    /// Which template the entry was created from. `"login"` for plain logins and for
+    /// every entry saved before templates existed.
+    pub template: String,
+    /// Entry-level schema version for future migrations. `0` on entries saved before
+    /// this field existed; filled on load.
+    pub schema_version: u16,
     pub custom_fields: Vec<CustomField>,
 }
 
@@ -159,6 +248,31 @@ pub struct Vault {
     pub custom_icons: Vec<CustomIcon>,
     #[zeroize(skip)]
     pub deleted_objects: Vec<DeletedObject>,
+}
+
+impl Vault {
+    /// Upgrades a decrypted vault in memory without changing its meaning: it gives
+    /// custom fields saved before keys existed a stable key. Idempotent; the next
+    /// save persists it. Nothing is deleted or reinterpreted.
+    pub fn migrate(&mut self) {
+        for entry in &mut self.entries {
+            migrate_content(&mut entry.content);
+            for revision in &mut entry.history {
+                migrate_content(&mut revision.content);
+            }
+        }
+    }
+}
+
+/// Fills fields added after this entry was saved, without touching its data.
+fn migrate_content(content: &mut EntryContent) {
+    content.ensure_custom_field_keys();
+    if content.template.trim().is_empty() {
+        content.template = DEFAULT_TEMPLATE.to_string();
+    }
+    if content.schema_version == 0 {
+        content.schema_version = ENTRY_SCHEMA_VERSION;
+    }
 }
 
 /// The current time, but never earlier than `previous`.
@@ -262,8 +376,15 @@ impl EntryContent {
         self.username = self.username.trim().to_string();
         self.url = non_empty(self.url).map(|url| url.trim().to_string());
         self.notes = non_empty(self.notes);
+        self.template = if self.template.trim().is_empty() {
+            DEFAULT_TEMPLATE.to_string()
+        } else {
+            self.template.trim().to_string()
+        };
+        self.schema_version = ENTRY_SCHEMA_VERSION;
 
         let mut fields = Vec::with_capacity(self.custom_fields.len());
+        let mut seen = Vec::new();
         for mut field in std::mem::take(&mut self.custom_fields) {
             field.name = field.name.trim().to_string();
             if field.name.is_empty() && field.value.is_empty() {
@@ -272,10 +393,23 @@ impl EntryContent {
             if field.name.is_empty() {
                 return Err(Error::invalid("Every custom field needs a name"));
             }
+            // A saved field keeps its key; a new or edited one gets a stable key
+            // derived from its name, made unique within the entry.
+            field.ensure_key(&mut seen);
             fields.push(field);
         }
         self.custom_fields = fields;
         Ok(self)
+    }
+
+    /// Gives every field a stable key, keeping keys already set. Idempotent; runs
+    /// after loading a vault saved before keys existed, so merge and search stay
+    /// correct without touching any value.
+    pub fn ensure_custom_field_keys(&mut self) {
+        let mut seen = Vec::new();
+        for field in &mut self.custom_fields {
+            field.ensure_key(&mut seen);
+        }
     }
 
     /// Imported entries may come without a title: the website or the username stand in for it.
@@ -761,6 +895,48 @@ mod tests {
     }
 
     #[test]
+    fn entries_default_to_the_login_template() {
+        let mut vault = Vault::new("Test").unwrap();
+        let id = vault.add_entry(None, content("Mail")).unwrap();
+        let entry = vault.entry(id).unwrap();
+        assert_eq!(entry.content.template, DEFAULT_TEMPLATE);
+        assert_eq!(entry.content.schema_version, ENTRY_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn custom_fields_get_stable_unique_keys_without_touching_values() {
+        let mut content = content("Bank");
+        content.custom_fields = vec![
+            CustomField {
+                key: String::new(),
+                name: "PIN".into(),
+                value: "4321".into(),
+                protected: true,
+                ..Default::default()
+            },
+            CustomField {
+                key: String::new(),
+                name: "PIN".into(),
+                value: "9999".into(),
+                protected: true,
+                ..Default::default()
+            },
+        ];
+
+        content.ensure_custom_field_keys();
+        assert_eq!(content.custom_fields[0].key, "pin");
+        assert_eq!(content.custom_fields[1].key, "pin-2");
+        // Values are never touched, only the identity is added.
+        assert_eq!(content.custom_fields[0].value, "4321");
+        assert_eq!(content.custom_fields[1].value, "9999");
+
+        // Renaming the label keeps the key, so merge and search stay put.
+        content.custom_fields[0].name = "NIP".into();
+        content.ensure_custom_field_keys();
+        assert_eq!(content.custom_fields[0].key, "pin");
+    }
+
+    #[test]
     fn updates_keep_previous_versions() {
         let mut vault = Vault::new("Test").unwrap();
         let id = vault.add_entry(None, content("Mail")).unwrap();
@@ -916,11 +1092,7 @@ mod tests {
         let mut vault = Vault::new("Test").unwrap();
         let mut bank = content("Bank");
         bank.notes = Some("Branch in Barcelona".into());
-        bank.custom_fields = vec![CustomField {
-            name: "PIN".into(),
-            value: "4321".into(),
-            protected: true,
-        }];
+        bank.custom_fields = vec![CustomField::named("PIN", "4321", true)];
         let bank_id = vault.add_entry(None, bank).unwrap();
         vault.add_entry(None, content("Mail")).unwrap();
 

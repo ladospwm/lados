@@ -14,7 +14,7 @@ type BrowserId = "firefox" | "chrome" | "edge" | "opera";
  */
 const STORES: Record<BrowserId, { label: string; url: string | null }> = {
   firefox: { label: "Firefox", url: "https://addons.mozilla.org/en-US/firefox/addon/lados/" },
-  chrome: { label: "Chrome", url: null },
+  chrome: { label: "Chrome", url: "https://chromewebstore.google.com/detail/lados/hkkejhohocfoikmlbkkbofheffkjnlld" },
   edge: { label: "Edge", url: null },
   opera: { label: "Opera", url: null },
 };
@@ -121,7 +121,7 @@ function browserChoices(browsers: BrowserPresence): Child[] {
     h("div", { class: "browser-choices" }, ...rows),
     h("p", {
       class: "field-hint",
-      text: "Firefox is available now; Chrome, Edge and Opera are in their stores' review.",
+      text: "Firefox and Chrome are available now; Edge and Opera are in their stores' review.",
     }),
   ];
 }

@@ -382,6 +382,13 @@ pub fn is_mobile_shell() -> bool {
     cfg!(mobile)
 }
 
+/// The built-in entry templates, so the interface can offer them when creating
+/// an entry. They are data bundled in the binary, never fetched.
+#[tauri::command]
+pub fn list_templates() -> Vec<crate::templates::TemplateDefinition> {
+    crate::templates::catalog().to_vec()
+}
+
 #[tauri::command]
 pub fn suggested_vault_path(app: AppHandle, name: String) -> Result<String> {
     let path = vaults_directory(&app)?.join(format!(

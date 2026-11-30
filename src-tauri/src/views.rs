@@ -9,7 +9,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::models::{CustomIcon, Entry, Folder, Icon, UrlMatchKind, Vault};
+use crate::models::{CustomIcon, Entry, FieldKind, Folder, Icon, UrlMatchKind, Vault};
 use crate::settings::{Preferences, RecentVault, SyncedVault};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -292,6 +292,7 @@ pub struct EntryDetails {
     pub notes: Option<String>,
     pub expiration_date: Option<NaiveDate>,
     pub icon: Option<Icon>,
+    pub template: String,
     pub custom_fields: Vec<CustomFieldView>,
     pub created_at: DateTime<Utc>,
     pub modified_at: DateTime<Utc>,
@@ -312,13 +313,17 @@ impl EntryDetails {
             notes: content.notes.clone(),
             expiration_date: content.expiration_date,
             icon: content.icon.clone(),
+            template: content.template.clone(),
             custom_fields: content
                 .custom_fields
                 .iter()
                 .map(|field| CustomFieldView {
+                    key: field.key.clone(),
                     name: field.name.clone(),
                     value: (!field.protected).then(|| field.value.clone()),
                     protected: field.protected,
+                    kind: field.kind,
+                    generate: field.generate,
                 })
                 .collect(),
             created_at: entry.created_at,
@@ -331,9 +336,12 @@ impl EntryDetails {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomFieldView {
+    pub key: String,
     pub name: String,
     pub value: Option<String>,
     pub protected: bool,
+    pub kind: FieldKind,
+    pub generate: bool,
 }
 
 /// One previous version in the history dialog.

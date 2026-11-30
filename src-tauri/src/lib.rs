@@ -29,6 +29,7 @@ mod storage;
 pub mod sync;
 #[cfg(desktop)]
 mod tray;
+mod templates;
 mod views;
 
 use std::path::PathBuf;
@@ -144,6 +145,7 @@ pub fn run() {
             browsers::detected_browsers,
             browsers::open_in_browser,
             commands::get_status,
+            commands::list_templates,
             commands::update_preferences,
             commands::forget_recent_vault,
             commands::remove_listed_vault,

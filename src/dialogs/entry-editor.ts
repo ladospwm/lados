@@ -1,6 +1,6 @@
 import { backend } from "../services/backend";
 import { flattenedFolders, store } from "../state/store";
-import type { CustomField, EntryContent, Icon, Uuid } from "../types";
+import type { CustomField, EntryContent, Icon, TemplateDefinition, Uuid } from "../types";
 import { field, iconButton, itemIcon, passwordInput } from "../ui/controls";
 import { h } from "../ui/dom";
 import { svgIcon } from "../ui/icons";
@@ -9,7 +9,18 @@ import { openGenerator } from "./generator";
 import { pickIcon } from "./icon-picker";
 
 function emptyContent(): EntryContent {
-  return { title: "", username: "", password: "", url: null, notes: null, expirationDate: null, icon: null, customFields: [] };
+  return {
+    title: "",
+    username: "",
+    password: "",
+    url: null,
+    notes: null,
+    expirationDate: null,
+    icon: null,
+    template: "login",
+    schemaVersion: 1,
+    customFields: [],
+  };
 }
 
 function hostOf(url: string): string {
@@ -36,51 +47,93 @@ interface CustomFieldRow {
 
 function customFieldRow(initial: CustomField, onRemove: (row: CustomFieldRow) => void): CustomFieldRow {
   let isProtected = initial.protected;
+  let revealed = false;
+  const multiline = initial.kind === "multiline";
+
   const name = h("input", { class: "input", value: initial.name, placeholder: "Name", spellcheck: false, autocomplete: "off" });
-  const value = h("input", {
-    class: "input mono",
-    value: initial.value,
-    placeholder: "Value",
-    spellcheck: false,
-    autocomplete: "off",
-    type: isProtected ? "password" : "text",
-  });
+
+  const inputType = () => {
+    if (isProtected && !revealed) return "password";
+    switch (initial.kind) {
+      case "url":
+        return "url";
+      case "email":
+        return "email";
+      case "number":
+        return "number";
+      case "date":
+        return "date";
+      default:
+        return "text";
+    }
+  };
+
+  const value: HTMLInputElement | HTMLTextAreaElement = multiline
+    ? h("textarea", { class: "input mono", rows: 3, placeholder: "Value", spellcheck: false, autocomplete: "off" })
+    : h("input", {
+        class: "input mono",
+        value: initial.value,
+        placeholder: "Value",
+        spellcheck: false,
+        autocomplete: "off",
+        type: inputType(),
+      });
+  value.value = initial.value;
+
+  function applyMask() {
+    const masked = isProtected && !revealed;
+    if (value instanceof HTMLInputElement) {
+      value.type = inputType();
+    } else {
+      value.style.setProperty("-webkit-text-security", masked ? "disc" : "none");
+    }
+    reveal.replaceChildren(svgIcon(masked ? "eye" : "eyeOff"));
+  }
+
   const reveal = iconButton("eye", "Show value", () => {
-    value.type = value.type === "password" ? "text" : "password";
-    reveal.replaceChildren(svgIcon(value.type === "password" ? "eye" : "eyeOff"));
+    revealed = !revealed;
+    applyMask();
   });
-  const protect = h(
-    "button",
-    {
-      type: "button",
-      class: "icon-button",
-      title: "Protected values are masked and left out of search",
-      "aria-label": "Protect this value",
-      onClick: () => {
-        isProtected = !isProtected;
-        update();
-      },
-    },
-    svgIcon("lock"),
-  );
+
+  const protect = iconButton("lock", "Protected values are masked and left out of search", () => {
+    isProtected = !isProtected;
+    revealed = false;
+    update();
+  });
+
+  const generate = initial.generate
+    ? iconButton("dice", "Generate a value", () => {
+        void openGenerator({ pick: true }).then((generated) => {
+          if (generated !== null) value.value = generated;
+        });
+      })
+    : h("span", { class: "custom-field-spacer", "aria-hidden": "true" });
+
   function update() {
     protect.classList.toggle("active", isProtected);
     protect.setAttribute("aria-pressed", String(isProtected));
     reveal.hidden = !isProtected;
-    value.type = isProtected ? "password" : "text";
-    reveal.replaceChildren(svgIcon("eye"));
+    applyMask();
   }
 
   const row: CustomFieldRow = {
     element: h(
       "div",
-      { class: "custom-field-row" },
+      { class: multiline ? "custom-field-row multiline" : "custom-field-row" },
       name,
       h("div", { class: "input-group" }, value, reveal),
       protect,
+      generate,
       iconButton("trash", "Remove this field", () => onRemove(row)),
     ),
-    value: () => ({ name: name.value, value: value.value, protected: isProtected }),
+    value: () => ({
+      key: initial.key,
+      name: name.value,
+      value: value.value,
+      protected: isProtected,
+      kind: initial.kind,
+      generate: initial.generate,
+    }),
   };
   update();
   return row;
@@ -150,15 +203,37 @@ export async function openEntryEditor(options: {
   entryId?: Uuid;
   folderId?: Uuid | null;
   draft?: EditorDraft;
+  /** A template to start a new entry from (ignored when editing). */
+  template?: TemplateDefinition;
 }): Promise<Uuid | null> {
   const draft = options.draft ?? null;
   const entryId = draft ? draft.entryId : (options.entryId ?? null);
-  const initial = draft ? draft.content : entryId ? await backend.getEntryForEdit(entryId) : emptyContent();
+  let initial = draft ? draft.content : entryId ? await backend.getEntryForEdit(entryId) : emptyContent();
+  if (!entryId && !draft && options.template) {
+    initial = {
+      ...emptyContent(),
+      template: options.template.id,
+      customFields: options.template.fields.map((spec) => ({
+        key: spec.key,
+        name: spec.label,
+        value: "",
+        protected: spec.protected,
+        kind: spec.kind,
+        generate: spec.generate,
+      })),
+    };
+  }
   const initialFolder = draft
     ? draft.folderId
     : entryId
       ? (store.vault?.entries.find((entry) => entry.id === entryId)?.folderId ?? null)
       : (options.folderId ?? null);
+
+  // Hide the standard fields a template does not use (a card needs no username).
+  const templates = await backend.listTemplates().catch(() => [] as TemplateDefinition[]);
+  const definition =
+    templates.find((template) => template.id === initial.template) ?? templates.find((template) => template.id === "login");
+  const canonical = new Set(definition?.canonical ?? ["title", "username", "password", "url", "notes"]);
   let icon: Icon | null = initial.icon;
 
   const title = h("input", { class: "input", value: initial.title, spellcheck: false, autocomplete: "off", "data-autofocus": "" });
@@ -214,7 +289,10 @@ export async function openEntryEditor(options: {
     {
       type: "button",
       class: "button small",
-      onClick: () => addRow({ name: "", value: "", protected: false }).element.querySelector("input")?.focus(),
+      onClick: () =>
+        addRow({ key: "", name: "", value: "", protected: false, kind: "text", generate: false })
+          .element.querySelector("input")
+          ?.focus(),
     },
     svgIcon("plus"),
     "Add field",
@@ -229,24 +307,39 @@ export async function openEntryEditor(options: {
     notes: notes.value.trim() ? notes.value : null,
     expirationDate: expires.value || null,
     icon,
+    template: initial.template,
+    schemaVersion: initial.schemaVersion,
     customFields: rows.map((row) => row.value()),
   });
   const snapshot = () => JSON.stringify([collect(), selectedFolder()]);
   const original = snapshot();
 
+  const titleRow = h("div", { class: "title-row" }, iconChoice, field("Title", title));
+  const usernameField = field("Username", username);
+  const passwordField = field("Password", password.element, { target: password.input });
+  const credentialsRow = h("div", { class: "grid-2" }, usernameField, passwordField);
+  const websiteField = field("Website", url);
+  const notesField = field("Notes", notes);
+  if (!canonical.has("title")) titleRow.hidden = true;
+  if (!canonical.has("username")) usernameField.hidden = true;
+  if (!canonical.has("password")) passwordField.hidden = true;
+  if (!canonical.has("username") && !canonical.has("password")) credentialsRow.hidden = true;
+  if (!canonical.has("url")) websiteField.hidden = true;
+  if (!canonical.has("notes")) notesField.hidden = true;
+
   const body = h(
     "div",
     { class: "entry-editor" },
-    h("div", { class: "title-row" }, iconChoice, field("Title", title)),
-    h("div", { class: "grid-2" }, field("Username", username), field("Password", password.element, { target: password.input })),
-    field("Website", url),
+    titleRow,
+    credentialsRow,
+    websiteField,
     h(
       "div",
       { class: "grid-2" },
       field("Folder", folder),
       field("Expires", expires, { hint: "Leave it empty if it never expires." }),
     ),
-    field("Notes", notes),
+    notesField,
     h(
       "section",
       { class: "custom-fields" },

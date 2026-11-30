@@ -205,18 +205,10 @@ fn content_from(entry: &keepass::db::Entry) -> EntryContent {
         } else {
             (name.clone(), value.is_protected())
         };
-        content.custom_fields.push(CustomField {
-            name,
-            value: value.get().clone(),
-            protected,
-        });
+        content.custom_fields.push(CustomField::named(name, value.get().clone(), protected));
     }
     if !entry.tags.is_empty() {
-        content.custom_fields.push(CustomField {
-            name: TAGS_FIELD_NAME.into(),
-            value: entry.tags.join(", "),
-            protected: false,
-        });
+        content.custom_fields.push(CustomField::named(TAGS_FIELD_NAME, entry.tags.join(", "), false));
     }
     content
 }
@@ -461,10 +453,12 @@ mod tests {
                     notes: Some("notes".into()),
                     expiration_date: NaiveDate::from_ymd_opt(2031, 5, 4),
                     icon: Some(Icon::Custom(icon)),
+                    template: "login".into(),
+                    schema_version: 1,
                     custom_fields: vec![
-                        CustomField { name: "PIN".into(), value: "1234".into(), protected: true },
-                        CustomField { name: "TOTP".into(), value: "otpauth://totp/x".into(), protected: true },
-                        CustomField { name: "Title".into(), value: "clash".into(), protected: false },
+                        CustomField::named("PIN", "1234", true),
+                        CustomField::named("TOTP", "otpauth://totp/x", true),
+                        CustomField::named("Title", "clash", false),
                     ],
                 },
             )

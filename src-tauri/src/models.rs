@@ -137,6 +137,91 @@ impl CustomField {
     }
 }
 
+/// One field a template contributes, as a definition (not a value).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldSpec {
+    pub key: String,
+    pub label: String,
+    #[serde(default)]
+    pub kind: FieldKind,
+    #[serde(default)]
+    pub protected: bool,
+    #[serde(default)]
+    pub generate: bool,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub placeholder: Option<String>,
+}
+
+/// A preset entry shape. `canonical` lists which of the standard fields
+/// (`title`, `username`, `password`, `url`, `notes`) the editor shows; everything
+/// else travels in `fields`. Built-in templates are loaded from `templates.json`;
+/// user templates live in the vault (see `UserTemplate`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateDefinition {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default = "default_canonical")]
+    pub canonical: Vec<String>,
+    #[serde(default)]
+    pub fields: Vec<FieldSpec>,
+    /// `true` for the templates bundled with the app, `false` for the user's own.
+    #[serde(default = "default_true")]
+    pub builtin: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_canonical() -> Vec<String> {
+    ["title", "username", "password", "url", "notes"]
+        .iter()
+        .map(|name| name.to_string())
+        .collect()
+}
+
+/// A template the user created: the definition plus the metadata merge needs.
+/// Kept in the vault, so it is encrypted, synced and backed up with everything else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserTemplate {
+    pub id: Uuid,
+    pub modified_at: DateTime<Utc>,
+    pub definition: TemplateDefinition,
+}
+
+impl UserTemplate {
+    /// Wraps a definition under an id, keeping `definition.id` in sync (it is a
+    /// string so the interface treats built-in and user templates the same).
+    pub fn create(mut definition: TemplateDefinition) -> Result<Self> {
+        definition.name = clean_name(&definition.name, "template")?;
+        definition.category = {
+            let trimmed = definition.category.trim();
+            if trimmed.is_empty() { "Mine".to_string() } else { trimmed.to_string() }
+        };
+        let id = Uuid::new_v4();
+        definition.id = id.to_string();
+        definition.builtin = false;
+        Ok(Self { id, modified_at: Utc::now(), definition })
+    }
+
+    /// Applies an edited definition, keeping the id and bumping the timestamp.
+    pub fn update(&mut self, mut definition: TemplateDefinition) -> Result<()> {
+        definition.name = clean_name(&definition.name, "template")?;
+        definition.id = self.id.to_string();
+        self.modified_at = timestamp_after(self.modified_at);
+        self.definition = definition;
+        Ok(())
+    }
+}
+
 /// Everything the user can edit on an entry. Previous versions are kept in its history.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Zeroize)]
 #[serde(rename_all = "camelCase", default)]
@@ -246,6 +331,11 @@ pub struct Vault {
     pub folders: Vec<Folder>,
     pub entries: Vec<Entry>,
     pub custom_icons: Vec<CustomIcon>,
+    /// User-created templates. Non-secret, so not zeroized; kept in the vault so
+    /// they sync and are backed up.
+    #[zeroize(skip)]
+    #[serde(default)]
+    pub templates: Vec<UserTemplate>,
     #[zeroize(skip)]
     pub deleted_objects: Vec<DeletedObject>,
 }
@@ -493,8 +583,39 @@ impl Vault {
             folders: Vec::new(),
             entries: Vec::new(),
             custom_icons: Vec::new(),
+            templates: Vec::new(),
             deleted_objects: Vec::new(),
         })
+    }
+
+    /// Adds a user template and returns its id.
+    pub fn add_template(&mut self, definition: TemplateDefinition) -> Result<Uuid> {
+        let template = UserTemplate::create(definition)?;
+        let id = template.id;
+        self.templates.push(template);
+        self.templates.sort_by_key(|template| template.id);
+        Ok(id)
+    }
+
+    /// Replaces a user template's definition, keeping its id.
+    pub fn update_template(&mut self, id: Uuid, definition: TemplateDefinition) -> Result<()> {
+        let template = self
+            .templates
+            .iter_mut()
+            .find(|template| template.id == id)
+            .ok_or(Error::NotFound("template"))?;
+        template.update(definition)
+    }
+
+    /// Removes a user template and records a tombstone so a merge does not bring it back.
+    pub fn delete_template(&mut self, id: Uuid) -> Result<()> {
+        let before = self.templates.len();
+        self.templates.retain(|template| template.id != id);
+        if self.templates.len() == before {
+            return Err(Error::NotFound("template"));
+        }
+        self.deleted_objects.push(DeletedObject { id, deleted_at: Utc::now() });
+        Ok(())
     }
 
     pub fn rename(&mut self, name: &str) -> Result<()> {
@@ -901,6 +1022,35 @@ mod tests {
         let entry = vault.entry(id).unwrap();
         assert_eq!(entry.content.template, DEFAULT_TEMPLATE);
         assert_eq!(entry.content.schema_version, ENTRY_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn user_templates_can_be_added_updated_and_deleted() {
+        let mut vault = Vault::new("Test").unwrap();
+        let definition = TemplateDefinition {
+            id: String::new(),
+            name: "DB".into(),
+            category: "Mine".into(),
+            icon: None,
+            canonical: vec!["title".into(), "notes".into()],
+            fields: vec![FieldSpec { key: "host".into(), label: "Host".into(), ..Default::default() }],
+            builtin: false,
+        };
+        let id = vault.add_template(definition).unwrap();
+        assert_eq!(vault.templates.len(), 1);
+        // The string id the interface sees is the uuid.
+        assert_eq!(vault.templates[0].definition.id, id.to_string());
+
+        let mut edited = vault.templates[0].definition.clone();
+        edited.name = "DB v2".into();
+        vault.update_template(id, edited).unwrap();
+        assert_eq!(vault.templates[0].definition.name, "DB v2");
+        assert_eq!(vault.templates[0].id, id);
+
+        vault.delete_template(id).unwrap();
+        assert!(vault.templates.is_empty());
+        // A tombstone lets a merge know it was deleted, not just missing.
+        assert!(vault.deleted_objects.iter().any(|object| object.id == id));
     }
 
     #[test]

@@ -316,6 +316,8 @@ export interface TemplateDefinition {
   /** Which standard fields the editor shows: title, username, password, url, notes. */
   canonical: string[];
   fields: FieldSpec[];
+  /** `true` for the templates bundled with the app, `false` for the user's own. */
+  builtin: boolean;
 }
 
 /** The editable content of an entry, secrets included. Only the entry editor holds one. */

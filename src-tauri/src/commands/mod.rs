@@ -52,6 +52,7 @@ pub mod billing;
 pub mod entries;
 pub mod recovery;
 pub mod sync;
+pub mod templates;
 pub mod transfer;
 pub mod vault;
 
@@ -380,13 +381,6 @@ fn imports_directory(app: &AppHandle, kind: FileKind) -> Result<PathBuf> {
 #[tauri::command]
 pub fn is_mobile_shell() -> bool {
     cfg!(mobile)
-}
-
-/// The built-in entry templates, so the interface can offer them when creating
-/// an entry. They are data bundled in the binary, never fetched.
-#[tauri::command]
-pub fn list_templates() -> Vec<crate::templates::TemplateDefinition> {
-    crate::templates::catalog().to_vec()
 }
 
 #[tauri::command]

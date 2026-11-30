@@ -1,8 +1,8 @@
 # Entry templates — design proposal
 
-Status: **Phases 0 and 1 implemented** (stable custom-field keys and kinds, merge
-by key; built-in template catalogue, picker and dynamic editor). User-defined
-templates (Phase 2) are next. Scope: let a `Entry` be more than a login,
+Status: **Phases 0-2 implemented** (stable custom-field keys and kinds, merge by
+key; built-in catalogue, picker and dynamic editor; user-defined templates kept in
+the vault). Scope: let a `Entry` be more than a login,
 using a data-driven template catalog plus user-defined templates. Everything stays
 inside the encrypted vault; the server never learns the shape of an entry.
 
@@ -199,8 +199,9 @@ newer vault; that trades a short update prompt for strict protection.
 - **Phase 1 — templates (done).** `template` + `schema_version`, built-in
   catalogue, picker, hidden canonical fields per template, dynamic editor with
   field kinds, generator on `generate` fields.
-- **Phase 2 — user templates.** `Vault.templates`, "Save as template",
-  create/edit template UI, merge by id.
+- **Phase 2 — user templates (done).** `Vault.templates` (kept in the vault, so
+  they sync), "Save as template" from the editor, delete from the picker, merge by
+  id with a deletion tombstone.
 - **Phase 3 — later.** Attachments (SSH keys, certificates), per-field history,
   optional catalog refresh from the website.
 

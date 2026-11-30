@@ -47,17 +47,23 @@ jobs:
           distribution: zulu
           java-version: 17
 
-      # The GitHub runner already ships the Android SDK and command-line tools;
-      # install just the NDK Tauri needs and point the build at it. (Avoids
-      # android-actions/setup-android, which is being forced onto Node 24.)
-      - name: Install Android NDK
+      # The GitHub runner already ships the Android SDK (and usually an NDK).
+      # Prefer whatever NDK is preinstalled; only fall back to sdkmanager.
+      - name: Set up Android NDK
         run: |
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           echo "Android SDK: $SDK"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager --install "ndk;27.0.12077973"
-          echo "NDK_HOME=$SDK/ndk/27.0.12077973" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$SDK/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          NDK="$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n1 || true)"
+          if [ -z "$NDK" ]; then
+            SDKMGR="$(find "$SDK"/cmdline-tools -name sdkmanager -type f 2>/dev/null | head -n1)"
+            echo "No NDK preinstalled; using sdkmanager at: $SDKMGR"
+            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            "$SDKMGR" --install "ndk;27.0.12077973"
+            NDK="$SDK/ndk/27.0.12077973"
+          fi
+          echo "Using NDK: $NDK"
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
 
       - name: Install frontend dependencies
         run: npm ci

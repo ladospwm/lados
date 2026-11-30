@@ -113,6 +113,7 @@ function emptyState(): HTMLElement {
         "div",
         { class: "empty-actions" },
         h("button", { type: "button", class: "button primary", onClick: () => void actions.newEntry() }, svgIcon("plus"), "New entry"),
+        h("button", { type: "button", class: "button", onClick: () => void actions.newEntryFromTemplate() }, svgIcon("list"), "From template"),
         h(
           "button",
           {

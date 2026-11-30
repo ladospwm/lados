@@ -453,6 +453,8 @@ mod tests {
                     notes: Some("notes".into()),
                     expiration_date: NaiveDate::from_ymd_opt(2031, 5, 4),
                     icon: Some(Icon::Custom(icon)),
+                    template: "login".into(),
+                    schema_version: 1,
                     custom_fields: vec![
                         CustomField::named("PIN", "1234", true),
                         CustomField::named("TOTP", "otpauth://totp/x", true),

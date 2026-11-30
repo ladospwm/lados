@@ -275,6 +275,18 @@ export function renderVault(container: HTMLElement): void {
           {
             type: "button",
             class: "button topbar-tool",
+            title: "New entry from a template",
+            "aria-label": "New entry from a template",
+            onClick: () => void actions.newEntryFromTemplate(),
+          },
+          svgIcon("list"),
+          h("span", { class: "button-label", text: "Template" }),
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "button topbar-tool",
             title: "Password generator (Ctrl+G)",
             "aria-label": "Password generator",
             onClick: () => void actions.showGenerator(),

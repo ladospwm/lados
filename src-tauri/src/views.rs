@@ -292,6 +292,7 @@ pub struct EntryDetails {
     pub notes: Option<String>,
     pub expiration_date: Option<NaiveDate>,
     pub icon: Option<Icon>,
+    pub template: String,
     pub custom_fields: Vec<CustomFieldView>,
     pub created_at: DateTime<Utc>,
     pub modified_at: DateTime<Utc>,
@@ -312,6 +313,7 @@ impl EntryDetails {
             notes: content.notes.clone(),
             expiration_date: content.expiration_date,
             icon: content.icon.clone(),
+            template: content.template.clone(),
             custom_fields: content
                 .custom_fields
                 .iter()

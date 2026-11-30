@@ -477,6 +477,8 @@ mod tests {
             notes: Some("first line\nsecond line".into()),
             expiration_date: NaiveDate::from_ymd_opt(2030, 1, 31),
             icon: Some(Icon::Builtin("server".into())),
+            template: "login".into(),
+            schema_version: 1,
             custom_fields: vec![CustomField::named("PIN", "0000", true)],
         };
         vault.add_entry(Some(servers), content.clone()).unwrap();

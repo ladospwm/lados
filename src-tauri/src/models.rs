@@ -6,6 +6,14 @@ use zeroize::Zeroize;
 
 use crate::error::{Error, Result};
 
+/// Entry-level schema version. Only bumped when an entry needs a migration that
+/// cannot be derived from the data itself.
+pub const ENTRY_SCHEMA_VERSION: u16 = 1;
+
+/// The template id plain logins use; also the fallback for entries saved before
+/// templates existed.
+pub const DEFAULT_TEMPLATE: &str = "login";
+
 /// Folds text to a forgiving form for search: decomposed, lower case, and without combining marks.
 /// So `é` matches whether it is stored precomposed or as `e` + accent, and a plain `e` matches both.
 /// Entries imported from macOS — which stores names decomposed — used to be unfindable by an
@@ -142,6 +150,12 @@ pub struct EntryContent {
     pub expiration_date: Option<NaiveDate>,
     #[zeroize(skip)]
     pub icon: Option<Icon>,
+    /// Which template the entry was created from. `"login"` for plain logins and for
+    /// every entry saved before templates existed.
+    pub template: String,
+    /// Entry-level schema version for future migrations. `0` on entries saved before
+    /// this field existed; filled on load.
+    pub schema_version: u16,
     pub custom_fields: Vec<CustomField>,
 }
 
@@ -242,11 +256,22 @@ impl Vault {
     /// save persists it. Nothing is deleted or reinterpreted.
     pub fn migrate(&mut self) {
         for entry in &mut self.entries {
-            entry.content.ensure_custom_field_keys();
+            migrate_content(&mut entry.content);
             for revision in &mut entry.history {
-                revision.content.ensure_custom_field_keys();
+                migrate_content(&mut revision.content);
             }
         }
+    }
+}
+
+/// Fills fields added after this entry was saved, without touching its data.
+fn migrate_content(content: &mut EntryContent) {
+    content.ensure_custom_field_keys();
+    if content.template.trim().is_empty() {
+        content.template = DEFAULT_TEMPLATE.to_string();
+    }
+    if content.schema_version == 0 {
+        content.schema_version = ENTRY_SCHEMA_VERSION;
     }
 }
 
@@ -351,6 +376,12 @@ impl EntryContent {
         self.username = self.username.trim().to_string();
         self.url = non_empty(self.url).map(|url| url.trim().to_string());
         self.notes = non_empty(self.notes);
+        self.template = if self.template.trim().is_empty() {
+            DEFAULT_TEMPLATE.to_string()
+        } else {
+            self.template.trim().to_string()
+        };
+        self.schema_version = ENTRY_SCHEMA_VERSION;
 
         let mut fields = Vec::with_capacity(self.custom_fields.len());
         let mut seen = Vec::new();
@@ -861,6 +892,15 @@ mod tests {
         assert_eq!(entry.content.title, "Mail");
         assert_eq!(entry.content.url, None);
         assert_eq!(entry.content.password, " spaced ");
+    }
+
+    #[test]
+    fn entries_default_to_the_login_template() {
+        let mut vault = Vault::new("Test").unwrap();
+        let id = vault.add_entry(None, content("Mail")).unwrap();
+        let entry = vault.entry(id).unwrap();
+        assert_eq!(entry.content.template, DEFAULT_TEMPLATE);
+        assert_eq!(entry.content.schema_version, ENTRY_SCHEMA_VERSION);
     }
 
     #[test]

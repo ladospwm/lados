@@ -1,0 +1,136 @@
+[
+  {
+    "id": "login",
+    "name": "Login",
+    "category": "Accounts",
+    "canonical": ["title", "username", "password", "url", "notes"],
+    "fields": []
+  },
+  {
+    "id": "secureNote",
+    "name": "Secure note",
+    "category": "General",
+    "canonical": ["title", "notes"],
+    "fields": []
+  },
+  {
+    "id": "database",
+    "name": "Database",
+    "category": "Infrastructure",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "host", "label": "Host / IP", "kind": "text", "placeholder": "db.example.com" },
+      { "key": "port", "label": "Port", "kind": "port", "placeholder": "5432" },
+      { "key": "database", "label": "Database", "kind": "text" },
+      { "key": "username", "label": "User", "kind": "text" },
+      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true }
+    ]
+  },
+  {
+    "id": "server",
+    "name": "Server / SSH",
+    "category": "Infrastructure",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "host", "label": "Host / IP", "kind": "text", "placeholder": "server.example.com" },
+      { "key": "port", "label": "Port", "kind": "port", "placeholder": "22" },
+      { "key": "username", "label": "User", "kind": "text" },
+      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true },
+      { "key": "privateKey", "label": "Private key", "kind": "multiline", "protected": true }
+    ]
+  },
+  {
+    "id": "wifi",
+    "name": "Wi-Fi",
+    "category": "Network",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "ssid", "label": "Network name (SSID)", "kind": "text" },
+      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true },
+      { "key": "security", "label": "Security", "kind": "text", "placeholder": "WPA2 / WPA3" }
+    ]
+  },
+  {
+    "id": "apiKey",
+    "name": "API key / token",
+    "category": "Development",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "service", "label": "Service", "kind": "text" },
+      { "key": "key", "label": "Key / token", "kind": "multiline", "protected": true, "generate": true },
+      { "key": "environment", "label": "Environment", "kind": "text", "placeholder": "production / staging" },
+      { "key": "expires", "label": "Expires", "kind": "date" }
+    ]
+  },
+  {
+    "id": "softwareLicence",
+    "name": "Software licence",
+    "category": "Licences",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "product", "label": "Product", "kind": "text" },
+      { "key": "licenceKey", "label": "Licence key", "kind": "multiline", "protected": true },
+      { "key": "seats", "label": "Seats", "kind": "number" },
+      { "key": "purchased", "label": "Purchased", "kind": "date" },
+      { "key": "expires", "label": "Expires", "kind": "date" }
+    ]
+  },
+  {
+    "id": "bankCard",
+    "name": "Bank card",
+    "category": "Finance",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "cardholder", "label": "Cardholder", "kind": "text" },
+      { "key": "number", "label": "Card number", "kind": "text", "protected": true },
+      { "key": "expiryMonth", "label": "Expiry month", "kind": "number", "placeholder": "MM" },
+      { "key": "expiryYear", "label": "Expiry year", "kind": "number", "placeholder": "YYYY" },
+      { "key": "cvv", "label": "CVV", "kind": "text", "protected": true },
+      { "key": "pin", "label": "PIN", "kind": "text", "protected": true }
+    ]
+  },
+  {
+    "id": "identity",
+    "name": "Identity",
+    "category": "Personal",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "fullName", "label": "Full name", "kind": "text" },
+      { "key": "dateOfBirth", "label": "Date of birth", "kind": "date" },
+      { "key": "idNumber", "label": "ID / passport number", "kind": "text", "protected": true },
+      { "key": "address", "label": "Address", "kind": "multiline" }
+    ]
+  },
+  {
+    "id": "emailAccount",
+    "name": "Email account",
+    "category": "Accounts",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "address", "label": "Address", "kind": "email" },
+      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true },
+      { "key": "recovery", "label": "Recovery", "kind": "text" }
+    ]
+  },
+  {
+    "id": "router",
+    "name": "Router / device",
+    "category": "Network",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "host", "label": "Host / IP", "kind": "text", "placeholder": "192.168.1.1" },
+      { "key": "adminUser", "label": "Admin user", "kind": "text" },
+      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true }
+    ]
+  },
+  {
+    "id": "recoveryCodes",
+    "name": "Recovery codes",
+    "category": "Accounts",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "service", "label": "Service", "kind": "text" },
+      { "key": "codes", "label": "Codes", "kind": "multiline", "protected": true }
+    ]
+  }
+]

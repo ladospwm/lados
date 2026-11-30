@@ -10,6 +10,7 @@ import { openGenerator } from "./dialogs/generator";
 import { openHistory } from "./dialogs/history";
 import { checkRecoveryKeyDialog, createRecoveryKeyDialog, warnAboutBackups } from "./dialogs/recovery";
 import { captureUnsavedEditor } from "./dialogs/entry-editor";
+import { pickTemplate } from "./dialogs/template-picker";
 import { showImportSummary, showMergeReport } from "./dialogs/reports";
 import { openSettings } from "./dialogs/settings";
 import { openChangeMasterPassword, openSyncCenter } from "./dialogs/sync-center";
@@ -153,6 +154,16 @@ export const changeMasterPassword = () =>
 export const newEntry = () =>
   attempt(async () => {
     const id = await openEntryEditor({ folderId: currentFolderId() });
+    if (!id) return;
+    store.selectedEntryId = id;
+    await reloadVault();
+  });
+
+export const newEntryFromTemplate = () =>
+  attempt(async () => {
+    const template = await pickTemplate();
+    if (!template) return;
+    const id = await openEntryEditor({ folderId: currentFolderId(), template });
     if (!id) return;
     store.selectedEntryId = id;
     await reloadVault();

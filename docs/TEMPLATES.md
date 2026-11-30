@@ -1,7 +1,8 @@
 # Entry templates — design proposal
 
-Status: **Phase 0 implemented** (stable custom-field keys, field kinds, merge by
-key, migration on load). Templates themselves are the next phase. Scope: let a `Entry` be more than a login,
+Status: **Phases 0 and 1 implemented** (stable custom-field keys and kinds, merge
+by key; built-in template catalogue, picker and dynamic editor). User-defined
+templates (Phase 2) are next. Scope: let a `Entry` be more than a login,
 using a data-driven template catalog plus user-defined templates. Everything stays
 inside the encrypted vault; the server never learns the shape of an entry.
 
@@ -164,8 +165,13 @@ why `schema_version` exists. Sync between an old and a new build is only safe on
 
 Note after Phase 0: the new custom-field metadata is safe without `extra` because
 `key` is recomputed from the label when missing, so an older build editing the
-entry still yields the same keys on the next load. `extra` is still required
-before templates, because `template` is not derivable from anything.
+entry still yields the same keys on the next load.
+
+Note after Phase 1: without `extra`, an older build that edits a templated entry
+drops `template` (it reverts to `login`) and the `kind`/`generate` hints (they
+revert to text/false). The field **values are never lost**. To forbid that
+outright instead, bump the vault schema version so older builds refuse to open a
+newer vault; that trades a short update prompt for strict protection.
 
 ## Built-in catalog (v1, no TOTP)
 
@@ -190,8 +196,9 @@ before templates, because `template` is not derivable from anything.
   idempotent migration on load, merge by `key`, editor round-trip. The
   unknown-field `extra` bucket was deferred: keys are derived deterministically
   from the label, so an older build that drops them recomputes the same ones.
-- **Phase 1 — templates.** `template` + `schema_version`, built-in catalog,
-  picker, dynamic editor with field kinds, generator on `generate` fields.
+- **Phase 1 — templates (done).** `template` + `schema_version`, built-in
+  catalogue, picker, hidden canonical fields per template, dynamic editor with
+  field kinds, generator on `generate` fields.
 - **Phase 2 — user templates.** `Vault.templates`, "Save as template",
   create/edit template UI, merge by id.
 - **Phase 3 — later.** Attachments (SSH keys, certificates), per-field history,

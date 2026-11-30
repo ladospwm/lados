@@ -442,6 +442,8 @@ fn combine(base: &EntryContent, preferred: &EntryContent, other: &EntryContent) 
         notes: pick(&base.notes, &preferred.notes, &other.notes),
         expiration_date: pick(&base.expiration_date, &preferred.expiration_date, &other.expiration_date),
         icon: pick(&base.icon, &preferred.icon, &other.icon),
+        template: pick(&base.template, &preferred.template, &other.template),
+        schema_version: base.schema_version.max(preferred.schema_version).max(other.schema_version),
         custom_fields: merge_custom_fields(&base.custom_fields, &preferred.custom_fields, &other.custom_fields),
     }
 }

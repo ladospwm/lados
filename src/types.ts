@@ -282,6 +282,7 @@ export interface EntryDetails {
   notes: string | null;
   expirationDate: string | null;
   icon: Icon | null;
+  template: string;
   customFields: CustomFieldView[];
   createdAt: string;
   modifiedAt: string;
@@ -297,6 +298,26 @@ export interface CustomField {
   generate: boolean;
 }
 
+export interface FieldSpec {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  protected: boolean;
+  generate: boolean;
+  required: boolean;
+  placeholder: string | null;
+}
+
+export interface TemplateDefinition {
+  id: string;
+  name: string;
+  category: string;
+  icon: string | null;
+  /** Which standard fields the editor shows: title, username, password, url, notes. */
+  canonical: string[];
+  fields: FieldSpec[];
+}
+
 /** The editable content of an entry, secrets included. Only the entry editor holds one. */
 export interface EntryContent {
   title: string;
@@ -306,6 +327,8 @@ export interface EntryContent {
   notes: string | null;
   expirationDate: string | null;
   icon: Icon | null;
+  template: string;
+  schemaVersion: number;
   customFields: CustomField[];
 }
 

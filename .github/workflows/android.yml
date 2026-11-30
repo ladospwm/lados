@@ -47,13 +47,17 @@ jobs:
           distribution: zulu
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The GitHub runner already ships the Android SDK and command-line tools;
+      # install just the NDK Tauri needs and point the build at it. (Avoids
+      # android-actions/setup-android, which is being forced onto Node 24.)
       - name: Install Android NDK
         run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "Android SDK: $SDK"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager --install "ndk;27.0.12077973"
-          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       - name: Install frontend dependencies
         run: npm ci

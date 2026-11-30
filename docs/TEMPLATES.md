@@ -1,6 +1,7 @@
 # Entry templates — design proposal
 
-Status: **proposal, not implemented**. Scope: let a `Entry` be more than a login,
+Status: **Phase 0 implemented** (stable custom-field keys, field kinds, merge by
+key, migration on load). Templates themselves are the next phase. Scope: let a `Entry` be more than a login,
 using a data-driven template catalog plus user-defined templates. Everything stays
 inside the encrypted vault; the server never learns the shape of an entry.
 
@@ -161,6 +162,11 @@ That is why `extra` (unknown-field preservation) ships **before** templates, and
 why `schema_version` exists. Sync between an old and a new build is only safe once
 `extra` is in the released build.
 
+Note after Phase 0: the new custom-field metadata is safe without `extra` because
+`key` is recomputed from the label when missing, so an older build editing the
+entry still yields the same keys on the next load. `extra` is still required
+before templates, because `template` is not derivable from anything.
+
 ## Built-in catalog (v1, no TOTP)
 
 | Template | Fields (`*` = protected) |
@@ -180,8 +186,10 @@ why `schema_version` exists. Sync between an old and a new build is only safe on
 
 ## Phases
 
-- **Phase 0 — foundation (no UI change).** `extra` forward-compat, `key` on
-  custom fields, merge by `key`. Small, but everything else depends on it.
+- **Phase 0 — foundation (done).** `key` on custom fields plus `kind`/`generate`,
+  idempotent migration on load, merge by `key`, editor round-trip. The
+  unknown-field `extra` bucket was deferred: keys are derived deterministically
+  from the label, so an older build that drops them recomputes the same ones.
 - **Phase 1 — templates.** `template` + `schema_version`, built-in catalog,
   picker, dynamic editor with field kinds, generator on `generate` fields.
 - **Phase 2 — user templates.** `Vault.templates`, "Save as template",

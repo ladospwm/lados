@@ -80,7 +80,14 @@ function customFieldRow(initial: CustomField, onRemove: (row: CustomFieldRow) =>
       protect,
       iconButton("trash", "Remove this field", () => onRemove(row)),
     ),
-    value: () => ({ name: name.value, value: value.value, protected: isProtected }),
+    value: () => ({
+      key: initial.key,
+      name: name.value,
+      value: value.value,
+      protected: isProtected,
+      kind: initial.kind,
+      generate: initial.generate,
+    }),
   };
   update();
   return row;
@@ -214,7 +221,10 @@ export async function openEntryEditor(options: {
     {
       type: "button",
       class: "button small",
-      onClick: () => addRow({ name: "", value: "", protected: false }).element.querySelector("input")?.focus(),
+      onClick: () =>
+        addRow({ key: "", name: "", value: "", protected: false, kind: "text", generate: false })
+          .element.querySelector("input")
+          ?.focus(),
     },
     svgIcon("plus"),
     "Add field",

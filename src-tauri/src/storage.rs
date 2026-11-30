@@ -441,10 +441,13 @@ pub fn decrypt_vault(bytes: &[u8], key: &VaultKey) -> Result<Vault> {
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
         .ok_or(Error::Corrupted)?;
     let json = plaintext.get(4..4 + length).ok_or(Error::Corrupted)?;
-    let vault: Vault = serde_json::from_slice(json).map_err(|_| Error::Corrupted)?;
+    let mut vault: Vault = serde_json::from_slice(json).map_err(|_| Error::Corrupted)?;
     if vault.version > SCHEMA_VERSION {
         return Err(Error::UnsupportedVersion(vault.version.into()));
     }
+    // Give custom fields saved before stable keys existed one, in memory only; the
+    // next save persists it. Values are never touched.
+    vault.migrate();
     Ok(vault)
 }
 

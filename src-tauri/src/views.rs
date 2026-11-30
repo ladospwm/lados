@@ -9,7 +9,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::models::{CustomIcon, Entry, Folder, Icon, UrlMatchKind, Vault};
+use crate::models::{CustomIcon, Entry, FieldKind, Folder, Icon, UrlMatchKind, Vault};
 use crate::settings::{Preferences, RecentVault, SyncedVault};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -316,9 +316,12 @@ impl EntryDetails {
                 .custom_fields
                 .iter()
                 .map(|field| CustomFieldView {
+                    key: field.key.clone(),
                     name: field.name.clone(),
                     value: (!field.protected).then(|| field.value.clone()),
                     protected: field.protected,
+                    kind: field.kind,
+                    generate: field.generate,
                 })
                 .collect(),
             created_at: entry.created_at,
@@ -331,9 +334,12 @@ impl EntryDetails {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomFieldView {
+    pub key: String,
     pub name: String,
     pub value: Option<String>,
     pub protected: bool,
+    pub kind: FieldKind,
+    pub generate: bool,
 }
 
 /// One previous version in the history dialog.

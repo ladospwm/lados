@@ -117,11 +117,7 @@ fn means_never(value: &str) -> bool {
 fn parse_packed_fields(text: &str, fields: &mut Vec<CustomField>) {
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let (name, value) = line.split_once(": ").unwrap_or(("Field", line));
-        fields.push(CustomField {
-            name: name.trim().to_string(),
-            value: value.to_string(),
-            protected: looks_secret(name),
-        });
+        fields.push(CustomField::named(name.trim(), value, looks_secret(name)));
     }
 }
 
@@ -235,26 +231,20 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Row>, usize)> {
                 Column::Expires => match parse_date(&value) {
                     Some(date) => content.expiration_date = Some(date),
                     None if means_never(&value) => {}
-                    None => content.custom_fields.push(CustomField {
-                        name: "Expires".into(),
-                        value: value.to_string(),
-                        protected: false,
-                    }),
+                    None => content.custom_fields.push(CustomField::named("Expires", value.to_string(), false)),
                 },
-                Column::Totp => content.custom_fields.push(CustomField {
-                    name: OTP_FIELD_NAME.into(),
-                    value: value.trim().to_string(),
-                    protected: true,
-                }),
+                Column::Totp => content
+                    .custom_fields
+                    .push(CustomField::named(OTP_FIELD_NAME, value.trim(), true)),
                 Column::PackedFields => parse_packed_fields(&value, &mut content.custom_fields),
                 Column::Ignored => {}
                 Column::Custom(name) => {
                     let protected = looks_secret(name);
-                    content.custom_fields.push(CustomField {
-                        name: name.clone(),
-                        value: if protected { value.to_string() } else { unsanitize(&value).to_string() },
+                    content.custom_fields.push(CustomField::named(
+                        name.clone(),
+                        if protected { value.to_string() } else { unsanitize(&value).to_string() },
                         protected,
-                    });
+                    ));
                 }
             }
         }
@@ -487,11 +477,7 @@ mod tests {
             notes: Some("first line\nsecond line".into()),
             expiration_date: NaiveDate::from_ymd_opt(2030, 1, 31),
             icon: Some(Icon::Builtin("server".into())),
-            custom_fields: vec![CustomField {
-                name: "PIN".into(),
-                value: "0000".into(),
-                protected: true,
-            }],
+            custom_fields: vec![CustomField::named("PIN", "0000", true)],
         };
         vault.add_entry(Some(servers), content.clone()).unwrap();
         vault
@@ -558,8 +544,8 @@ mod tests {
             password: "=1+1".into(),
             ..Default::default()
         };
-        entry.custom_fields.push(CustomField { name: "Note2".into(), value: "@SUM(1)".into(), protected: false });
-        entry.custom_fields.push(CustomField { name: "PIN".into(), value: "=1+1".into(), protected: true });
+        entry.custom_fields.push(CustomField::named("Note2", "@SUM(1)", false));
+        entry.custom_fields.push(CustomField::named("PIN", "=1+1", true));
         vault.add_entry(None, entry).unwrap();
 
         let exported = String::from_utf8(export_csv(&vault).unwrap().to_vec()).unwrap();

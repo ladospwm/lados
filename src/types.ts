@@ -259,11 +259,16 @@ export interface VaultView {
   customIcons: CustomIconView[];
 }
 
+export type FieldKind = "text" | "multiline" | "url" | "email" | "number" | "date" | "ip" | "port";
+
 export interface CustomFieldView {
+  key: string;
   name: string;
   /** `null` for protected fields until the user reveals them. */
   value: string | null;
   protected: boolean;
+  kind: FieldKind;
+  generate: boolean;
 }
 
 export interface EntryDetails {
@@ -284,9 +289,12 @@ export interface EntryDetails {
 }
 
 export interface CustomField {
+  key: string;
   name: string;
   value: string;
   protected: boolean;
+  kind: FieldKind;
+  generate: boolean;
 }
 
 /** The editable content of an entry, secrets included. Only the entry editor holds one. */

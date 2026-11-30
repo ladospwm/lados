@@ -8,34 +8,16 @@ import { toast } from "../ui/toast";
 
 type BrowserId = "firefox" | "chrome" | "edge" | "opera";
 
-const LABELS: Record<BrowserId, string> = {
-  firefox: "Firefox",
-  chrome: "Chrome",
-  edge: "Edge",
-  opera: "Opera",
-};
-
-/** Order shown in the dialog. */
-const ORDER: BrowserId[] = ["firefox", "chrome", "edge", "opera"];
-
 /**
- * The live store pages come from the website at runtime, so publishing a store
- * listing never needs an app release: update `stores.json` on the site and every
- * installed app picks it up on its next check. `FALLBACK_URLS` is only the
- * offline fallback for the stores we already know are live.
+ * Store pages per browser. Set the URL once the add-on is published there;
+ * leave `null` while it is still pending review (the entry shows as unavailable).
  */
-const STORES_URL = "https://ladospwm.vercel.app/stores.json";
-const CACHE_KEY = "lados-extension-stores";
-const FALLBACK_URLS: Record<BrowserId, string | null> = {
-  firefox: "https://addons.mozilla.org/en-US/firefox/addon/lados/",
-  chrome: "https://chromewebstore.google.com/detail/lados/hkkejhohocfoikmlbkkbofheffkjnlld",
-  edge: null,
-  opera: null,
+const STORES: Record<BrowserId, { label: string; url: string | null }> = {
+  firefox: { label: "Firefox", url: "https://addons.mozilla.org/en-US/firefox/addon/lados/" },
+  chrome: { label: "Chrome", url: "https://chromewebstore.google.com/detail/lados/hkkejhohocfoikmlbkkbofheffkjnlld" },
+  edge: { label: "Edge", url: null },
+  opera: { label: "Opera", url: null },
 };
-
-/** Where a browser is sent while its store listing is still in review; the page
- *  redirects to the store the moment the listing is live. */
-const EXTENSION_PAGE = "https://ladospwm.vercel.app/extension";
 
 /** Where to get the browser itself, for when it is not installed yet. */
 const BROWSER_DOWNLOADS: Record<BrowserId, string> = {
@@ -45,54 +27,8 @@ const BROWSER_DOWNLOADS: Record<BrowserId, string> = {
   opera: "https://www.opera.com/download",
 };
 
-type StoreUrls = Record<BrowserId, string | null>;
-
-/** Keeps only the browsers we know, with a non-empty string or null for each. */
-function coerce(payload: unknown): StoreUrls | null {
-  if (!payload || typeof payload !== "object") return null;
-  const source = payload as Record<string, unknown>;
-  const urls = { ...FALLBACK_URLS };
-  for (const id of ORDER) {
-    const value = source[id];
-    urls[id] = typeof value === "string" && value.trim().length > 0 ? value : null;
-  }
-  return urls;
-}
-
-function readCache(): StoreUrls | null {
-  try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    return raw ? coerce(JSON.parse(raw)) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeCache(urls: StoreUrls): void {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(urls));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-/** The live store pages: the website's list, cached; the offline fallback last. */
-async function loadStoreUrls(): Promise<StoreUrls> {
-  const cached = readCache();
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const response = await fetch(STORES_URL, { signal: controller.signal, cache: "no-cache" });
-    clearTimeout(timer);
-    if (!response.ok) throw new Error(`stores ${response.status}`);
-    const urls = coerce(await response.json());
-    if (!urls) throw new Error("unexpected stores payload");
-    writeCache(urls);
-    return urls;
-  } catch {
-    return cached ?? FALLBACK_URLS;
-  }
-}
+/** Order shown in the dialog. */
+const ORDER: BrowserId[] = ["firefox", "chrome", "edge", "opera"];
 
 const DISMISSED_KEY = "lados-browser-extension-dismissed";
 
@@ -122,36 +58,42 @@ async function openUrl(url: string, what: string): Promise<void> {
   }
 }
 
-/** Opens a browser's published store page, or the Lados extension page that
- *  redirects there once it is published. The page opens in that browser itself
- *  (so Firefox's page does not land in Chrome, which would offer Firefox). */
-export async function openExtensionStore(id: BrowserId = "firefox", url: string | null = null): Promise<void> {
-  const target = url ?? `${EXTENSION_PAGE}#${id}`;
+/** Where a browser is sent while its store listing is still in review; the page
+ *  redirects to the store the moment the listing is live, so publishing a store
+ *  never needs an app release. */
+const EXTENSION_PAGE = "https://ladospwm.vercel.app/extension";
+
+/** Opens a browser's published store page, or the Lados extension page that will
+ *  redirect there once it is published. The page opens in that browser itself (so
+ *  Firefox's page does not land in Chrome, which would offer Firefox). */
+export async function openExtensionStore(id: BrowserId = "firefox"): Promise<void> {
+  const store = STORES[id];
+  const url = store.url ?? `${EXTENSION_PAGE}#${id}`;
   try {
-    await backend.openInBrowser(id, target);
+    await backend.openInBrowser(id, url);
     toast(
-      url
-        ? `Opening the ${LABELS[id]} add-on page in ${LABELS[id]}.`
-        : `Opening the Lados extension page in ${LABELS[id]}.`,
+      store.url
+        ? `Opening the ${store.label} add-on page in ${store.label}.`
+        : `Opening the Lados extension page in ${store.label}.`,
       "info",
     );
   } catch {
-    toast(`Could not open ${LABELS[id]}. Visit ${target}`, "error");
+    toast(`Could not open ${store.label}. Visit ${url}`, "error");
   }
 }
 
 /** Opens a browser's download page, for when it is not installed yet. */
 export async function openBrowserDownload(id: BrowserId = "firefox"): Promise<void> {
-  await openUrl(BROWSER_DOWNLOADS[id], `the ${LABELS[id]} download page`);
+  await openUrl(BROWSER_DOWNLOADS[id], `the ${STORES[id].label} download page`);
 }
 
 function actionButton(label: string, action: () => void, primary = false): HTMLElement {
   return h("button", { type: "button", class: ["button", primary ? "primary" : ""], onClick: action }, label);
 }
 
-/** One entry per installed browser: an "Add to <browser>" button when its store
- *  listing is live, or a "coming soon" note while it is still in review. */
-function browserChoices(browsers: BrowserPresence, urls: StoreUrls): Child[] {
+/** One entry per installed browser: an "Add to <browser>" button when that browser has a store
+ *  listing, or a note while the listing is still in review. With none installed, offer downloads. */
+function browserChoices(browsers: BrowserPresence): Child[] {
   const installed = ORDER.filter((id) => browsers[id]);
   if (installed.length === 0) {
     return [
@@ -166,18 +108,21 @@ function browserChoices(browsers: BrowserPresence, urls: StoreUrls): Child[] {
   }
 
   const rows: Child[] = installed.map((id) => {
-    const url = urls[id];
-    // Only a browser whose store listing is live gets a button; anything else
-    // would be a dead end. The list is refreshed from the website, so a new
-    // listing appears without an app release.
-    return url
-      ? actionButton(`Add to ${LABELS[id]}`, () => void openExtensionStore(id, url), true)
-      : h("span", { class: "muted", text: `${LABELS[id]}: coming soon` });
+    const store = STORES[id];
+    // Only a browser whose store listing is live gets a button. A "coming soon" line is honest;
+    // a button that opens a page whose only link is another browser's store is not.
+    return store.url
+      ? actionButton(`Add to ${store.label}`, () => void openExtensionStore(id), true)
+      : h("span", { class: "muted", text: `${store.label}: coming soon` });
   });
 
   return [
     h("p", { class: "muted", text: "Add the extension in the browser you use:" }),
     h("div", { class: "browser-choices" }, ...rows),
+    h("p", {
+      class: "field-hint",
+      text: "Firefox and Chrome are available now; Edge and Opera are in their stores' review.",
+    }),
   ];
 }
 
@@ -186,7 +131,6 @@ export async function extensionInstallDialog(): Promise<void> {
   const browsers: BrowserPresence = await backend
     .detectedBrowsers()
     .catch(() => ({ firefox: false, chrome: false, edge: false, opera: false }));
-  const urls = await loadStoreUrls();
 
   await showDialog<"done">({
     title: "Autofill in your browser",
@@ -195,7 +139,7 @@ export async function extensionInstallDialog(): Promise<void> {
       "div",
       { class: "stack", style: "gap: 14px" },
       h("p", {}, "The Lados extension fills logins from your vault. It works offline, with no account."),
-      ...browserChoices(browsers, urls),
+      ...browserChoices(browsers),
       h(
         "p",
         { class: "muted" },

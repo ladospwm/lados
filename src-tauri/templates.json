@@ -3,6 +3,7 @@
     "id": "login",
     "name": "Login",
     "category": "Accounts",
+    "icon": "key",
     "canonical": ["title", "username", "password", "url", "notes"],
     "fields": []
   },
@@ -10,6 +11,7 @@
     "id": "secureNote",
     "name": "Secure note",
     "category": "General",
+    "icon": "note",
     "canonical": ["title", "notes"],
     "fields": []
   },
@@ -17,6 +19,7 @@
     "id": "database",
     "name": "Database",
     "category": "Infrastructure",
+    "icon": "database",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "host", "label": "Host / IP", "kind": "text", "placeholder": "db.example.com" },
@@ -31,6 +34,7 @@
     "id": "server",
     "name": "Server / SSH",
     "category": "Infrastructure",
+    "icon": "server",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "host", "label": "Host / IP", "kind": "text", "placeholder": "server.example.com" },
@@ -44,6 +48,7 @@
     "id": "sshKey",
     "name": "SSH key",
     "category": "Development",
+    "icon": "terminal",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "comment", "label": "Comment", "kind": "text", "placeholder": "user@host" },
@@ -57,6 +62,7 @@
     "id": "apiKey",
     "name": "API key / token",
     "category": "Development",
+    "icon": "code",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "service", "label": "Service", "kind": "text", "placeholder": "Stripe, GitHub, AWS…" },
@@ -69,6 +75,7 @@
     "id": "oauthClient",
     "name": "OAuth client",
     "category": "Development",
+    "icon": "cloud",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "provider", "label": "Provider", "kind": "text" },
@@ -84,6 +91,7 @@
     "id": "certificate",
     "name": "TLS certificate",
     "category": "Infrastructure",
+    "icon": "shield",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "subject", "label": "Subject / common name", "kind": "text" },
@@ -100,6 +108,7 @@
     "id": "smtp",
     "name": "SMTP / mail server",
     "category": "Infrastructure",
+    "icon": "mail",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "host", "label": "Host", "kind": "text", "placeholder": "smtp.example.com" },
@@ -114,6 +123,7 @@
     "id": "wifi",
     "name": "Wi-Fi",
     "category": "Network",
+    "icon": "wifi",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "ssid", "label": "Network name (SSID)", "kind": "text" },
@@ -125,6 +135,7 @@
     "id": "router",
     "name": "Router / device",
     "category": "Network",
+    "icon": "settings",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "host", "label": "Host / IP", "kind": "text", "placeholder": "192.168.1.1" },
@@ -136,6 +147,7 @@
     "id": "softwareLicence",
     "name": "Software licence",
     "category": "Licences",
+    "icon": "book",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "product", "label": "Product", "kind": "text" },
@@ -149,6 +161,7 @@
     "id": "bankCard",
     "name": "Bank card",
     "category": "Finance",
+    "icon": "card",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "cardholder", "label": "Cardholder", "kind": "text" },
@@ -163,6 +176,7 @@
     "id": "bankAccount",
     "name": "Bank account",
     "category": "Finance",
+    "icon": "bank",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "holder", "label": "Account holder", "kind": "text" },
@@ -175,6 +189,7 @@
     "id": "identity",
     "name": "Identity",
     "category": "Personal",
+    "icon": "user",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "fullName", "label": "Full name", "kind": "text" },
@@ -187,6 +202,7 @@
     "id": "emailAccount",
     "name": "Email account",
     "category": "Accounts",
+    "icon": "mail",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "address", "label": "Address", "kind": "email" },
@@ -198,6 +214,7 @@
     "id": "recoveryCodes",
     "name": "Recovery codes",
     "category": "Accounts",
+    "icon": "list",
     "canonical": ["title", "notes"],
     "fields": [
       { "key": "service", "label": "Service", "kind": "text" },

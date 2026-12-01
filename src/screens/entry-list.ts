@@ -145,7 +145,8 @@ function emptyState(): HTMLElement {
     { class: "empty-state" },
     svgIcon("folder", "icon empty-icon"),
     h("p", { class: "empty-title", text: "This folder is empty" }),
-    h("button", { type: "button", class: "button", onClick: () => void actions.newEntry() }, svgIcon("plus"), "New entry here"),
+    h("button", { type: "button", class: "button primary", onClick: () => void actions.newEntry() }, svgIcon("plus"), "New entry here"),
+    h("button", { type: "button", class: "button", onClick: () => void actions.newEntryFromTemplate() }, svgIcon("list"), "From template"),
   );
 }
 

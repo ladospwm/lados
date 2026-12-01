@@ -238,6 +238,7 @@ export async function openEntryEditor(options: {
     initial = {
       ...emptyContent(),
       template: options.template.id,
+      icon: options.template.icon ? { kind: "builtin", value: options.template.icon } : null,
       customFields: options.template.fields.map((spec) => ({
         key: spec.key,
         name: spec.label,

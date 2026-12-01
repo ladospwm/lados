@@ -432,23 +432,29 @@ pub async fn pick_save_path(
 }
 
 /// Lets the user pick a folder (used when saving a downloaded vault).
+///
+/// The blocking folder picker only exists on desktop; on mobile downloads land
+/// straight in `Documents/Lados`, so there is nothing to pick.
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle, window: WebviewWindow, title: String) -> Result<Option<String>> {
-    run_blocking(move || {
-        let dialog = app.dialog().file().set_title(title);
-        #[cfg(desktop)]
-        let dialog = dialog.set_parent(&window);
-        #[cfg(mobile)]
-        let _ = &window;
-        let mut dialog = dialog;
-        if let Ok(dir) = vaults_directory(&app) {
-            dialog = dialog.set_directory(dir);
-        }
-        Ok(dialog
-            .blocking_pick_folder()
-            .and_then(|path| path.into_path().ok())
-            .map(|path| views::path_text(&path)))
-    })
-    .await
+    #[cfg(mobile)]
+    {
+        let _ = (app, window, title);
+        Ok(None)
+    }
+    #[cfg(desktop)]
+    {
+        run_blocking(move || {
+            let mut dialog = app.dialog().file().set_title(title).set_parent(&window);
+            if let Ok(dir) = vaults_directory(&app) {
+                dialog = dialog.set_directory(dir);
+            }
+            Ok(dialog
+                .blocking_pick_folder()
+                .and_then(|path| path.into_path().ok())
+                .map(|path| views::path_text(&path)))
+        })
+        .await
+    }
 }
 

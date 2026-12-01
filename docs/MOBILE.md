@@ -61,6 +61,19 @@ npm run android:dev
 npm run android:build
 ```
 
+## Build in CI (recommended on a locked-down machine)
+
+A corporate antivirus can block the Rust build scripts locally and make
+`android:build` fail (see troubleshooting). The **Android** workflow
+(`.github/workflows/android.yml`) builds the APK on GitHub's runners instead:
+
+- Runs on every push to the **`mobile`** branch, on version tags, and by hand
+  (Actions → Android → Run workflow).
+- Uploads the APKs as the artifact **`lados-android-apk`**.
+- On a version tag, attaches the APKs to the GitHub Release.
+
+No secrets are needed: the release APK is signed with the debug key.
+
 ## Install a beta on your phone (no Play Store)
 
 1. On the phone: **Settings → Developer options → USB debugging** (tap Build number 7× on About phone if needed).
@@ -98,6 +111,7 @@ Sideloading an APK costs **€0**. Google Play ($25 one-time) and Apple Develope
 | Symptom | Fix |
 | --- | --- |
 | Symlink error after Rust finishes | Enable Developer Mode |
+| `could not execute process ... build-script-build ... (os error 5 / 32)` | An antivirus (e.g. Kaspersky Endpoint) is locking the freshly built Rust build script. Add an exclusion for `src-tauri/target` in the AV, or build in CI (see “Build in CI”) |
 | `Your project path contains non-ASCII characters` | Already mitigated via `android.overridePathCheck=true` in `gen/android/gradle.properties` |
 | Gradle `npm.bat` / rust rebuild fails | Ensure Node is on `PATH`, or assemble with `-x rustBuildArm64Release` after copying `liblados_lib.so` into `jniLibs/arm64-v8a` |
 

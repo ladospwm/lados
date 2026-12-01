@@ -54,12 +54,13 @@ jobs:
           - name: linux
             platform: ubuntu-22.04
             args: "--features sync"
-          - name: macos-aarch64
+          # One macOS job builds both targets, sequentially. Two separate macOS
+          # jobs used to compete for the scarce macOS arm64 runners, and one was
+          # cancelled after ~15 minutes ("not acquired by Runner... after multiple
+          # attempts"). A single runner never queues behind itself.
+          - name: macos
             platform: macos-latest
             args: "--target aarch64-apple-darwin --features sync"
-          - name: macos-x86_64
-            platform: macos-latest
-            args: "--target x86_64-apple-darwin --features sync"
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -106,6 +107,22 @@ jobs:
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
+
+      # macOS also ships an Intel build; it runs in the same job as Apple Silicon
+      # so the two targets never compete for the scarce macOS runners.
+      - name: Build and upload (macOS Intel)
+        if: matrix.platform == 'macos-latest'
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          LADOS_SYNC_SERVER: https://lados-sync.ladospwm.workers.dev
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: "--target x86_64-apple-darwin --features sync"
 
       # ----- Code signing (Windows) — SignPath Foundation ------------------------
       # Free Authenticode signing for open source. NOT ACTIVE YET: it needs a

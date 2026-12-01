@@ -371,6 +371,7 @@ fn imports_directory(app: &AppHandle, kind: FileKind) -> Result<PathBuf> {
         FileKind::KeyFile => "keys",
         FileKind::Csv | FileKind::Kdbx => "imports",
         FileKind::Image => "icons",
+        FileKind::Recovery => "recovery",
         FileKind::Vault => unreachable!("vaults use vaults_directory"),
     };
     let dir = base.join(name);

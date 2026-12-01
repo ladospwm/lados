@@ -182,7 +182,7 @@ export function renderWelcome(container: HTMLElement): void {
     // Signed in: also show the vaults that live in the cloud, so it is clear what is
     // already on this device and what still has to be downloaded.
     let cloudVaults: CloudVault[] = [];
-    if (signedIn && !mobile) {
+    if (signedIn) {
       cloudVaults = await backend.syncCloudVaults().catch(() => []);
     }
     const deviceGroups = status?.sync.cloud ?? [];
@@ -229,26 +229,24 @@ export function renderWelcome(container: HTMLElement): void {
             openLabel,
           ),
         ),
-        mobile
-          ? null
-          : signedIn
-            ? h(
-                "p",
-                { class: "welcome-sync muted" },
-                svgIcon("cloudCheck"),
-                h("span", { text: `Signed in as ${status?.sync.email}. ` }),
-                status?.sync.passwordChangedAt
-                  ? h("span", { text: `Master password changed ${relativeTime(status.sync.passwordChangedAt)}. ` })
-                  : null,
-                h("button", { type: "button", class: "link-button", onClick: () => void openAccount() }, "Sync settings"),
-              )
-            : h(
-                "p",
-                { class: "welcome-sync muted" },
-                svgIcon("cloud"),
-                h("span", { text: "The same vault, on every device: " }),
-                h("button", { type: "button", class: "link-button", onClick: () => void openAccount() }, "Lados Sync"),
-              ),
+        signedIn
+          ? h(
+              "p",
+              { class: "welcome-sync muted" },
+              svgIcon("cloudCheck"),
+              h("span", { text: `Signed in as ${status?.sync.email}. ` }),
+              status?.sync.passwordChangedAt
+                ? h("span", { text: `Master password changed ${relativeTime(status.sync.passwordChangedAt)}. ` })
+                : null,
+              h("button", { type: "button", class: "link-button", onClick: () => void openAccount() }, "Sync settings"),
+            )
+          : h(
+              "p",
+              { class: "welcome-sync muted" },
+              svgIcon("cloud"),
+              h("span", { text: "The same vault, on every device: " }),
+              h("button", { type: "button", class: "link-button", onClick: () => void openAccount() }, "Lados Sync"),
+            ),
         mobile
           ? h("p", {
               class: "welcome-hint muted",

@@ -23,7 +23,8 @@
       { "key": "port", "label": "Port", "kind": "port", "placeholder": "5432" },
       { "key": "database", "label": "Database", "kind": "text" },
       { "key": "username", "label": "User", "kind": "text" },
-      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true }
+      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true },
+      { "key": "connectionString", "label": "Connection string", "kind": "multiline", "protected": true }
     ]
   },
   {
@@ -40,6 +41,76 @@
     ]
   },
   {
+    "id": "sshKey",
+    "name": "SSH key",
+    "category": "Development",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "comment", "label": "Comment", "kind": "text", "placeholder": "user@host" },
+      { "key": "keyType", "label": "Key type", "kind": "text", "placeholder": "ed25519 / rsa" },
+      { "key": "publicKey", "label": "Public key", "kind": "multiline" },
+      { "key": "privateKey", "label": "Private key", "kind": "multiline", "protected": true },
+      { "key": "passphrase", "label": "Passphrase", "kind": "text", "protected": true, "generate": true }
+    ]
+  },
+  {
+    "id": "apiKey",
+    "name": "API key / token",
+    "category": "Development",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "service", "label": "Service", "kind": "text", "placeholder": "Stripe, GitHub, AWS…" },
+      { "key": "environment", "label": "Environment", "kind": "text", "placeholder": "production / staging / dev" },
+      { "key": "key", "label": "Key / token", "kind": "multiline", "protected": true, "generate": true },
+      { "key": "expires", "label": "Expires", "kind": "date" }
+    ]
+  },
+  {
+    "id": "oauthClient",
+    "name": "OAuth client",
+    "category": "Development",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "provider", "label": "Provider", "kind": "text" },
+      { "key": "clientId", "label": "Client ID", "kind": "text" },
+      { "key": "clientSecret", "label": "Client secret", "kind": "multiline", "protected": true, "generate": true },
+      { "key": "authorizationUrl", "label": "Authorization URL", "kind": "url" },
+      { "key": "tokenUrl", "label": "Token URL", "kind": "url" },
+      { "key": "scopes", "label": "Scopes", "kind": "multiline" },
+      { "key": "redirectUri", "label": "Redirect URI", "kind": "url" }
+    ]
+  },
+  {
+    "id": "certificate",
+    "name": "TLS certificate",
+    "category": "Infrastructure",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "subject", "label": "Subject / common name", "kind": "text" },
+      { "key": "issuer", "label": "Issuer", "kind": "text" },
+      { "key": "serial", "label": "Serial number", "kind": "text" },
+      { "key": "validFrom", "label": "Valid from", "kind": "date" },
+      { "key": "validUntil", "label": "Valid until", "kind": "date" },
+      { "key": "certificatePem", "label": "Certificate (PEM)", "kind": "multiline" },
+      { "key": "privateKeyPem", "label": "Private key (PEM)", "kind": "multiline", "protected": true },
+      { "key": "passphrase", "label": "Passphrase", "kind": "text", "protected": true, "generate": true }
+    ]
+  },
+  {
+    "id": "smtp",
+    "name": "SMTP / mail server",
+    "category": "Infrastructure",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "host", "label": "Host", "kind": "text", "placeholder": "smtp.example.com" },
+      { "key": "port", "label": "Port", "kind": "port", "placeholder": "587" },
+      { "key": "username", "label": "Username", "kind": "text" },
+      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true },
+      { "key": "security", "label": "Security", "kind": "text", "placeholder": "SSL / TLS / STARTTLS" },
+      { "key": "fromAddress", "label": "From address", "kind": "email" }
+    ]
+  },
+  {
     "id": "wifi",
     "name": "Wi-Fi",
     "category": "Network",
@@ -51,15 +122,14 @@
     ]
   },
   {
-    "id": "apiKey",
-    "name": "API key / token",
-    "category": "Development",
+    "id": "router",
+    "name": "Router / device",
+    "category": "Network",
     "canonical": ["title", "notes"],
     "fields": [
-      { "key": "service", "label": "Service", "kind": "text" },
-      { "key": "key", "label": "Key / token", "kind": "multiline", "protected": true, "generate": true },
-      { "key": "environment", "label": "Environment", "kind": "text", "placeholder": "production / staging" },
-      { "key": "expires", "label": "Expires", "kind": "date" }
+      { "key": "host", "label": "Host / IP", "kind": "text", "placeholder": "192.168.1.1" },
+      { "key": "adminUser", "label": "Admin user", "kind": "text" },
+      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true }
     ]
   },
   {
@@ -90,6 +160,18 @@
     ]
   },
   {
+    "id": "bankAccount",
+    "name": "Bank account",
+    "category": "Finance",
+    "canonical": ["title", "notes"],
+    "fields": [
+      { "key": "holder", "label": "Account holder", "kind": "text" },
+      { "key": "iban", "label": "IBAN", "kind": "text" },
+      { "key": "bic", "label": "BIC / SWIFT", "kind": "text" },
+      { "key": "bank", "label": "Bank", "kind": "text" }
+    ]
+  },
+  {
     "id": "identity",
     "name": "Identity",
     "category": "Personal",
@@ -110,17 +192,6 @@
       { "key": "address", "label": "Address", "kind": "email" },
       { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true },
       { "key": "recovery", "label": "Recovery", "kind": "text" }
-    ]
-  },
-  {
-    "id": "router",
-    "name": "Router / device",
-    "category": "Network",
-    "canonical": ["title", "notes"],
-    "fields": [
-      { "key": "host", "label": "Host / IP", "kind": "text", "placeholder": "192.168.1.1" },
-      { "key": "adminUser", "label": "Admin user", "kind": "text" },
-      { "key": "password", "label": "Password", "kind": "text", "protected": true, "generate": true }
     ]
   },
   {

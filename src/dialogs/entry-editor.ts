@@ -5,6 +5,7 @@ import { field, iconButton, itemIcon, passwordInput } from "../ui/controls";
 import { h } from "../ui/dom";
 import { svgIcon } from "../ui/icons";
 import { confirmDialog, showDialog } from "../ui/modal";
+import { toast, toastError } from "../ui/toast";
 import { openGenerator } from "./generator";
 import { pickIcon } from "./icon-picker";
 
@@ -38,6 +39,30 @@ export function folderSelect(current: Uuid | null): HTMLSelectElement {
       h("option", { value: folder.id, selected: folder.id === current, text: `${"\u2003".repeat(depth)}${folder.name}` }),
     ),
   );
+}
+
+/** Asks for a template name. Returns null when the user cancels. */
+async function promptTemplateName(): Promise<string | null> {
+  const input = h("input", {
+    class: "input",
+    value: "",
+    placeholder: "Template name",
+    spellcheck: false,
+    autocomplete: "off",
+    "data-autofocus": "",
+  });
+  const name = await showDialog<string>({
+    title: "Save as template",
+    size: "small",
+    body: field("Name", input),
+    submitLabel: "Save",
+    onSubmit: () => {
+      const value = input.value.trim();
+      if (!value) throw new Error("The template needs a name");
+      return value;
+    },
+  });
+  return name ?? null;
 }
 
 interface CustomFieldRow {
@@ -298,6 +323,44 @@ export async function openEntryEditor(options: {
     "Add field",
   );
 
+  // Capture the entry's shape as a reusable template kept in the vault.
+  const saveAsTemplate = async () => {
+    const name = await promptTemplateName();
+    if (!name) return;
+    const definition: TemplateDefinition = {
+      id: "",
+      name,
+      category: "Mine",
+      icon: null,
+      canonical: Array.from(canonical),
+      fields: rows.map((row) => {
+        const value = row.value();
+        return {
+          key: value.key,
+          label: value.name,
+          kind: value.kind,
+          protected: value.protected,
+          generate: value.generate,
+          required: false,
+          placeholder: null,
+        };
+      }),
+      builtin: false,
+    };
+    try {
+      await backend.createTemplate(definition);
+      toast("Template saved", "success");
+    } catch (error) {
+      toastError(error);
+    }
+  };
+  const saveTemplateButton = h(
+    "button",
+    { type: "button", class: "button small", onClick: () => void saveAsTemplate() },
+    svgIcon("book"),
+    "Save as template",
+  );
+
   const selectedFolder = () => folder.value || null;
   const collect = (): EntryContent => ({
     title: title.value,
@@ -343,7 +406,7 @@ export async function openEntryEditor(options: {
     h(
       "section",
       { class: "custom-fields" },
-      h("div", { class: "section-header" }, h("h3", { text: "Custom fields" }), addField),
+      h("div", { class: "section-header" }, h("h3", { text: "Custom fields" }), h("div", { class: "section-actions" }, saveTemplateButton, addField)),
       fieldList,
       h("p", { class: "field-hint", text: "For PINs, security answers, recovery codes… Use the lock to mask a value." }),
     ),

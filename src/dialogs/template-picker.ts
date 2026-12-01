@@ -1,12 +1,14 @@
-// Lets the user start a new entry from one of the built-in templates.
+// Lets the user start a new entry from a template (built-in or their own).
 import { backend } from "../services/backend";
 import type { TemplateDefinition } from "../types";
 import { h } from "../ui/dom";
-import { openModal } from "../ui/modal";
+import { svgIcon } from "../ui/icons";
+import { confirmDialog, openModal } from "../ui/modal";
+import { toastError } from "../ui/toast";
 
 /** Resolves with the chosen template, or null when the user cancels. */
 export async function pickTemplate(): Promise<TemplateDefinition | null> {
-  const templates = await backend.listTemplates().catch(() => [] as TemplateDefinition[]);
+  let templates = await backend.listTemplates().catch(() => [] as TemplateDefinition[]);
   if (templates.length === 0) return null;
 
   return new Promise((resolve) => {
@@ -19,12 +21,80 @@ export async function pickTemplate(): Promise<TemplateDefinition | null> {
       resolve(value);
     };
 
-    const byCategory = new Map<string, TemplateDefinition[]>();
-    for (const template of templates) {
-      const group = byCategory.get(template.category) ?? [];
-      group.push(template);
-      byCategory.set(template.category, group);
+    const list = h("div", { class: "stack" });
+
+    const removeTemplate = async (template: TemplateDefinition) => {
+      const ok = await confirmDialog({
+        title: `Delete "${template.name}"?`,
+        message: "The template is removed. Entries already created from it keep their fields.",
+        confirmLabel: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await backend.deleteTemplate(template.id);
+        templates = templates.filter((candidate) => candidate.id !== template.id);
+        render();
+      } catch (error) {
+        toastError(error);
+      }
+    };
+
+    const card = (template: TemplateDefinition) => {
+      const element = h(
+        "div",
+        { class: "template-card", role: "button", tabindex: "0" },
+        h("strong", { text: template.name }),
+        h("span", {
+          class: "muted",
+          text: template.fields.length === 0 ? "Standard fields" : `${template.fields.length} fields`,
+        }),
+        template.builtin
+          ? null
+          : h(
+              "button",
+              {
+                type: "button",
+                class: "icon-button template-card__delete",
+                title: "Delete this template",
+                "aria-label": "Delete this template",
+              },
+              svgIcon("trash"),
+            ),
+      );
+      element.addEventListener("click", () => finish(template));
+      element.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          finish(template);
+        }
+      });
+      element.querySelector(".template-card__delete")?.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void removeTemplate(template);
+      });
+      return element;
+    };
+
+    function render() {
+      const byCategory = new Map<string, TemplateDefinition[]>();
+      for (const template of templates) {
+        const group = byCategory.get(template.category) ?? [];
+        group.push(template);
+        byCategory.set(template.category, group);
+      }
+      list.replaceChildren(
+        ...Array.from(byCategory.entries()).map(([category, group]) =>
+          h(
+            "section",
+            { class: "template-group" },
+            h("h4", { text: category }),
+            h("div", { class: "template-grid" }, ...group.map(card)),
+          ),
+        ),
+      );
     }
+    render();
 
     const content = h(
       "form",
@@ -33,28 +103,7 @@ export async function pickTemplate(): Promise<TemplateDefinition | null> {
         "div",
         { class: "modal-body stack" },
         h("p", { class: "muted", text: "Start from a template. Every field can still be edited afterwards." }),
-        ...Array.from(byCategory.entries()).map(([category, group]) =>
-          h(
-            "section",
-            { class: "template-group" },
-            h("h4", { text: category }),
-            h(
-              "div",
-              { class: "template-grid" },
-              ...group.map((template) =>
-                h(
-                  "button",
-                  { type: "button", class: "template-card", onClick: () => finish(template) },
-                  h("strong", { text: template.name }),
-                  h("span", {
-                    class: "muted",
-                    text: template.fields.length === 0 ? "Standard fields" : `${template.fields.length} fields`,
-                  }),
-                ),
-              ),
-            ),
-          ),
-        ),
+        list,
       ),
       h(
         "footer",

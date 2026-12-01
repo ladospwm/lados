@@ -2067,6 +2067,7 @@ img.details-icon {
 }
 
 .template-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2082,6 +2083,17 @@ img.details-icon {
 .template-card:hover {
   border-color: var(--border-strong);
   background: var(--accent-soft);
+}
+
+.template-card__delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.section-actions {
+  display: flex;
+  gap: 6px;
 }
 
 .template-card .muted {

@@ -22,7 +22,7 @@ use serde::Serialize;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::models::{field_key, CustomField, CustomIcon, DeletedObject, Entry, EntryContent, EntryRevision, Folder, MAX_HISTORY, Vault};
+use crate::models::{field_key, CustomField, CustomIcon, DeletedObject, Entry, EntryContent, EntryRevision, Folder, MAX_HISTORY, UserTemplate, Vault};
 
 /// Ids that share a key, split by origin: the ones found only in the local copy and the ones
 /// found only in the remote copy.
@@ -86,6 +86,7 @@ pub fn merge(local: &Vault, remote: &Vault) -> MergeOutcome {
         folders,
         entries,
         custom_icons: merge_icons(&local.custom_icons, &remote.custom_icons),
+        templates: merge_templates(&local.templates, &remote.templates, &deleted),
         deleted_objects: deleted
             .into_iter()
             .map(|(id, deleted_at)| DeletedObject { id, deleted_at })
@@ -108,6 +109,7 @@ fn normalize(vault: &mut Vault) {
     vault.folders.sort_by_key(|f| f.id);
     vault.entries.sort_by_key(|e| e.id);
     vault.custom_icons.sort_by_key(|i| i.id);
+    vault.templates.sort_by_key(|template| template.id);
     vault.deleted_objects.sort_by_key(|d| d.id);
 }
 
@@ -575,6 +577,29 @@ fn repair_tree(folders: &mut [Folder], entries: &mut [Entry]) {
     }
 }
 
+/// User templates: union by id, newest wins, and a tombstone (a delete) drops it.
+fn merge_templates(
+    local: &[UserTemplate],
+    remote: &[UserTemplate],
+    deleted: &HashMap<Uuid, DateTime<Utc>>,
+) -> Vec<UserTemplate> {
+    let mut by_id: std::collections::BTreeMap<Uuid, UserTemplate> = std::collections::BTreeMap::new();
+    for template in local.iter().chain(remote.iter()) {
+        by_id
+            .entry(template.id)
+            .and_modify(|existing| {
+                if template.modified_at > existing.modified_at {
+                    *existing = template.clone();
+                }
+            })
+            .or_insert_with(|| template.clone());
+    }
+    by_id
+        .into_values()
+        .filter(|template| !is_deleted(deleted, template.id, template.modified_at))
+        .collect()
+}
+
 fn merge_icons(local: &[CustomIcon], remote: &[CustomIcon]) -> Vec<CustomIcon> {
     let mut icons = local.to_vec();
     let known: HashSet<Uuid> = local.iter().map(|i| i.id).collect();
@@ -586,6 +611,8 @@ fn merge_icons(local: &[CustomIcon], remote: &[CustomIcon]) -> Vec<CustomIcon> {
 mod tests {
     use super::*;
     use chrono::TimeDelta;
+
+    use crate::models::TemplateDefinition;
 
     fn content(title: &str, password: &str) -> EntryContent {
         EntryContent {
@@ -664,6 +691,48 @@ mod tests {
 
         let merged = merge_custom_fields(&base, &preferred, &other);
         assert!(merged.iter().all(|field| field.key != "port"));
+    }
+
+    fn template_def(name: &str) -> TemplateDefinition {
+        TemplateDefinition {
+            id: String::new(),
+            name: name.into(),
+            category: "Mine".into(),
+            icon: None,
+            canonical: vec!["title".into()],
+            fields: vec![],
+            builtin: false,
+        }
+    }
+
+    #[test]
+    fn user_templates_merge_by_id_newest_wins() {
+        let (vault, ..) = base();
+        let mut remote = vault.clone();
+        let id = remote.add_template(template_def("DB")).unwrap();
+
+        let mut local = remote.clone();
+        local.templates[0].definition.name = "Local".into();
+        remote.templates[0].definition.name = "Remote".into();
+        remote.templates[0].modified_at = local.templates[0].modified_at + TimeDelta::seconds(60);
+
+        let outcome = merge(&local, &remote);
+        assert_eq!(outcome.vault.templates.len(), 1);
+        assert_eq!(outcome.vault.templates[0].id, id);
+        assert_eq!(outcome.vault.templates[0].definition.name, "Remote");
+    }
+
+    #[test]
+    fn a_deleted_template_is_not_brought_back_by_a_merge() {
+        let (vault, ..) = base();
+        let mut remote = vault.clone();
+        let id = remote.add_template(template_def("DB")).unwrap();
+
+        let mut local = remote.clone();
+        local.delete_template(id).unwrap();
+
+        let outcome = merge(&local, &remote);
+        assert!(outcome.vault.templates.is_empty());
     }
 
     #[test]

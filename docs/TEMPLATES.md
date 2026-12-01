@@ -1,8 +1,8 @@
 # Entry templates — design proposal
 
-Status: **Phases 0 and 1 implemented** (stable custom-field keys and kinds, merge
-by key; built-in template catalogue, picker and dynamic editor). User-defined
-templates (Phase 2) are next. Scope: let a `Entry` be more than a login,
+Status: **Phases 0-2 implemented** (stable custom-field keys and kinds, merge by
+key; built-in catalogue, picker and dynamic editor; user-defined templates kept in
+the vault). Scope: let a `Entry` be more than a login,
 using a data-driven template catalog plus user-defined templates. Everything stays
 inside the encrypted vault; the server never learns the shape of an entry.
 
@@ -179,16 +179,21 @@ newer vault; that trades a short update prompt for strict protection.
 | --- | --- |
 | Login | title, username, password\*, url, notes |
 | Secure note | title, notes (multiline) |
-| Database | host, port, database, username, password\*, notes |
-| Server / SSH | host, port, username, password\*, private key\* (multiline), notes |
-| Wi-Fi | SSID, password\*, security type, notes |
-| API key / token | service, key\*, environment, expires (date), notes |
-| Software licence | product, licence key\*, seats (number), purchased (date), expires (date), notes |
-| Bank card | cardholder, number\*, expiry month/year, CVV\*, PIN\*, notes |
-| Identity | full name, date of birth, ID/passport, address, notes |
-| Email account | address, password\*, recovery, notes |
-| Router / device | host, admin user, password\*, notes |
-| Recovery codes | service, codes\* (multiline), notes |
+| Database | host, port, database, username, password\*, connection string\* (multiline) |
+| Server / SSH | host, port, username, password\*, private key\* (multiline) |
+| SSH key | comment, key type, public key (multiline), private key\* (multiline), passphrase\* |
+| API key / token | service, environment, key\* (multiline), expires |
+| OAuth client | provider, client ID, client secret\* (multiline), authorization URL, token URL, scopes, redirect URI |
+| TLS certificate | subject, issuer, serial, valid from, valid until, certificate (PEM), private key\* (PEM), passphrase\* |
+| SMTP / mail server | host, port, username, password\*, security, from address |
+| Wi-Fi | SSID, password\*, security type |
+| Router / device | host, admin user, password\* |
+| Software licence | product, licence key\* (multiline), seats, purchased, expires |
+| Bank card | cardholder, number\*, expiry month/year, CVV\*, PIN\* |
+| Bank account | holder, IBAN, BIC/SWIFT, bank |
+| Identity | full name, date of birth, ID/passport\*, address (multiline) |
+| Email account | address, password\*, recovery |
+| Recovery codes | service, codes\* (multiline) |
 
 ## Phases
 
@@ -199,8 +204,9 @@ newer vault; that trades a short update prompt for strict protection.
 - **Phase 1 — templates (done).** `template` + `schema_version`, built-in
   catalogue, picker, hidden canonical fields per template, dynamic editor with
   field kinds, generator on `generate` fields.
-- **Phase 2 — user templates.** `Vault.templates`, "Save as template",
-  create/edit template UI, merge by id.
+- **Phase 2 — user templates (done).** `Vault.templates` (kept in the vault, so
+  they sync), "Save as template" from the editor, delete from the picker, merge by
+  id with a deletion tombstone.
 - **Phase 3 — later.** Attachments (SSH keys, certificates), per-field history,
   optional catalog refresh from the website.
 

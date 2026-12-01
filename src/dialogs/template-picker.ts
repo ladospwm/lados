@@ -2,7 +2,7 @@
 import { backend } from "../services/backend";
 import type { TemplateDefinition } from "../types";
 import { h } from "../ui/dom";
-import { svgIcon } from "../ui/icons";
+import { svgIcon, isIconName } from "../ui/icons";
 import { confirmDialog, openModal } from "../ui/modal";
 import { toastError } from "../ui/toast";
 
@@ -41,10 +41,11 @@ export async function pickTemplate(): Promise<TemplateDefinition | null> {
     };
 
     const card = (template: TemplateDefinition) => {
+      const icon = template.icon && isIconName(template.icon) ? svgIcon(template.icon, "icon template-card__icon") : null;
       const element = h(
         "div",
         { class: "template-card", role: "button", tabindex: "0" },
-        h("strong", { text: template.name }),
+        h("div", { class: "template-card__head" }, icon, h("strong", { text: template.name })),
         h("span", {
           class: "muted",
           text: template.fields.length === 0 ? "Standard fields" : `${template.fields.length} fields`,

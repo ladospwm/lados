@@ -87,6 +87,14 @@ function openFolderMenu(anchor: HTMLElement | MouseEvent, folder: FolderView): v
         void actions.newEntry();
       },
     },
+    {
+      label: "New entry from template…",
+      icon: "list",
+      onSelect: () => {
+        actions.selectView({ kind: "folder", id: folder.id });
+        void actions.newEntryFromTemplate();
+      },
+    },
     { label: "New subfolder…", icon: "folderPlus", onSelect: () => void actions.newFolder(folder.id) },
     { label: "Edit folder…", icon: "edit", shortcut: "F2", onSelect: () => void actions.editFolder(folder.id) },
   ];

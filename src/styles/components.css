@@ -2085,6 +2085,19 @@ img.details-icon {
   background: var(--accent-soft);
 }
 
+.template-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.template-card__icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--text-muted);
+}
+
 .template-card__delete {
   position: absolute;
   top: 6px;

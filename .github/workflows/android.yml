@@ -2,16 +2,16 @@ name: Android
 
 # Builds the Android APK on GitHub's runners, so it does not depend on a local
 # machine (a corporate antivirus blocks a Rust build script locally). Produces
-# an artifact on every push to `mobile`, and attaches APKs to the GitHub Release
+# an artifact on every push to `main`, and attaches APKs to the GitHub Release
 # when a version tag is pushed.
 #
-# Run it by hand from the Actions tab (workflow_dispatch) or push to `mobile`.
+# Run it by hand from the Actions tab (workflow_dispatch) or push to `main`.
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - mobile
+      - main
     tags:
       - "v*"
 

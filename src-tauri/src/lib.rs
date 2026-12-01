@@ -34,7 +34,9 @@ mod views;
 
 use std::path::PathBuf;
 
-use tauri::{Emitter, Manager, RunEvent};
+use tauri::{Manager, RunEvent};
+#[cfg(desktop)]
+use tauri::Emitter;
 #[cfg(desktop)]
 use tauri::WindowEvent;
 

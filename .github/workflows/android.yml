@@ -1,0 +1,87 @@
+name: Android
+
+# Builds the Android APK on GitHub's runners, so it does not depend on a local
+# machine (a corporate antivirus blocks a Rust build script locally). Produces
+# an artifact on every push to `mobile`, and attaches APKs to the GitHub Release
+# when a version tag is pushed.
+#
+# Run it by hand from the Actions tab (workflow_dispatch) or push to `mobile`.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - mobile
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Build APK
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 17
+
+      # The GitHub runner already ships the Android SDK (and usually an NDK).
+      # Prefer whatever NDK is preinstalled; only fall back to sdkmanager.
+      - name: Set up Android NDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "Android SDK: $SDK"
+          NDK="$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n1 || true)"
+          if [ -z "$NDK" ]; then
+            SDKMGR="$(find "$SDK"/cmdline-tools -name sdkmanager -type f 2>/dev/null | head -n1)"
+            echo "No NDK preinstalled; using sdkmanager at: $SDKMGR"
+            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            "$SDKMGR" --install "ndk;27.0.12077973"
+            NDK="$SDK/ndk/27.0.12077973"
+          fi
+          echo "Using NDK: $NDK"
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # Release APKs are signed with the debug key (see gen/android/app/build.gradle.kts),
+      # so the artifact installs on a phone without extra secrets.
+      - name: Build APKs
+        run: npx tauri android build --apk --features sync
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: lados-android-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - name: Attach APKs to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: src-tauri/gen/android/app/build/outputs/apk/**/*.apk

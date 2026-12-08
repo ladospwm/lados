@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS accounts (
   scheme        TEXT NOT NULL DEFAULT 'legacy',  -- legacy | argon2 | argon2v2 | opaque
   opaque_record TEXT,                            -- OPAQUE registration record
   password_changed_at INTEGER,                   -- when the master password last changed
+  -- Two-step verification (TOTP). See docs/SYNC-2FA.md.
+  totp_secret     TEXT,                          -- base32 secret; the server is the verifier
+  totp_enabled_at INTEGER,                       -- set once 2FA is confirmed (null = not set up)
+  totp_last_step  INTEGER,                       -- last accepted time step (anti-replay)
   -- Entitlement (written only by the billing webhook). See docs/BILLING.md.
   plan          TEXT NOT NULL DEFAULT 'active',  -- comp|trialing|active|past_due|canceled|expired
   plan_valid_until       INTEGER,                -- end of the current paid period (ms)
@@ -71,3 +75,27 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   reset_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
+
+-- In-flight 2FA: a short-lived ticket proving the password was verified.
+-- purpose 'totp' = waiting for a code; 'enroll' = must set up 2FA before a session.
+CREATE TABLE IF NOT EXISTS auth_tickets (
+  id          TEXT PRIMARY KEY,
+  account_id  TEXT NOT NULL,
+  purpose     TEXT NOT NULL,
+  expires_at  INTEGER NOT NULL
+);
+
+-- A TOTP secret generated but not yet confirmed with a code.
+CREATE TABLE IF NOT EXISTS totp_pending (
+  account_id  TEXT PRIMARY KEY,
+  secret      TEXT NOT NULL,
+  expires_at  INTEGER NOT NULL
+);
+
+-- Single-use backup codes, stored as one-way hashes.
+CREATE TABLE IF NOT EXISTS backup_codes (
+  account_id  TEXT NOT NULL,
+  code_hash   TEXT NOT NULL,
+  used_at     INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_backup_codes_account ON backup_codes(account_id);

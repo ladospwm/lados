@@ -169,6 +169,121 @@ async function allow(env: Env, bucket: string, limit: number, windowSeconds: num
   return true;
 }
 
+// ----- Two-step verification (TOTP) -----
+//
+// Mandatory (see docs/SYNC-2FA.md): the server never starts a session at login
+// until a code is verified. A short-lived ticket carries "the password was
+// verified" between steps.
+
+/// How long a 2FA step (and a pending enrolment) may take.
+const TICKET_TTL_MS = 10 * 60 * 1000;
+const TOTP_STEP_SECONDS = 30;
+
+function base32Decode(input: string): Uint8Array {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of input.toUpperCase().replace(/[^A-Z2-7]/g, "")) {
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function base32Encode(bytes: Uint8Array): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
+  return out;
+}
+
+/// HMAC-SHA1 TOTP (RFC 6238): the interoperable default every authenticator app speaks.
+async function totpFor(secret: string, step: number): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", base32Decode(secret), { name: "HMAC", hash: "SHA-1" }, false, [
+    "sign",
+  ]);
+  const counter = new Uint8Array(8);
+  const view = new DataView(counter.buffer);
+  view.setUint32(0, Math.floor(step / 0x100000000));
+  view.setUint32(4, step >>> 0);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, counter));
+  const offset = mac[mac.length - 1] & 0x0f;
+  const binary = ((mac[offset] & 0x7f) << 24) | (mac[offset + 1] << 16) | (mac[offset + 2] << 8) | mac[offset + 3];
+  return (binary % 1_000_000).toString().padStart(6, "0");
+}
+
+/// Verifies a code within ±1 step and returns the accepted step (used as an
+/// anti-replay marker), or null. `lastStep` is the highest step already used.
+async function verifyTotpCode(secret: string, code: string, lastStep: number | null): Promise<number | null> {
+  const trimmed = code.replace(/\s/g, "");
+  if (!/^\d{6}$/.test(trimmed)) return null;
+  const current = Math.floor(Date.now() / 1000 / TOTP_STEP_SECONDS);
+  for (const step of [current - 1, current, current + 1]) {
+    if (lastStep !== null && step <= lastStep) continue;
+    if (timingSafeEqual(await totpFor(secret, step), trimmed)) return step;
+  }
+  return null;
+}
+
+async function startTicket(env: Env, accountId: string, purpose: "totp" | "enroll"): Promise<string> {
+  const id = randomHex(24);
+  await env.DB.prepare("INSERT INTO auth_tickets (id, account_id, purpose, expires_at) VALUES (?, ?, ?, ?)")
+    .bind(id, accountId, purpose, Date.now() + TICKET_TTL_MS)
+    .run();
+  if (Math.random() < 0.05) {
+    await env.DB.prepare("DELETE FROM auth_tickets WHERE expires_at <= ?").bind(Date.now()).run();
+  }
+  return id;
+}
+
+/// The account a ticket belongs to, when it is valid for that purpose.
+async function ticketAccount(env: Env, id: string, purpose: "totp" | "enroll"): Promise<string | null> {
+  const row = await env.DB.prepare("SELECT account_id, purpose, expires_at FROM auth_tickets WHERE id = ?")
+    .bind(id)
+    .first<{ account_id: string; purpose: string; expires_at: number }>();
+  if (!row || row.expires_at <= Date.now() || row.purpose !== purpose) return null;
+  return row.account_id;
+}
+
+async function issueBackupCodes(env: Env, accountId: string): Promise<string[]> {
+  await env.DB.prepare("DELETE FROM backup_codes WHERE account_id = ?").bind(accountId).run();
+  const codes: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const raw = randomHex(5); // 10 hex chars, shown as two groups
+    const code = `${raw.slice(0, 5)}-${raw.slice(5)}`;
+    await env.DB.prepare("INSERT INTO backup_codes (account_id, code_hash, used_at) VALUES (?, ?, NULL)")
+      .bind(accountId, await sha256Hex(code.toLowerCase()))
+      .run();
+    codes.push(code);
+  }
+  return codes;
+}
+
+async function sessionAndPlan(env: Env, accountId: string): Promise<{ token: string; plan: string }> {
+  const plan =
+    (await env.DB.prepare("SELECT plan FROM accounts WHERE id = ?").bind(accountId).first<{ plan: string }>())?.plan ??
+    "active";
+  const token = await startSession(env, accountId);
+  return { token, plan };
+}
+
 // ----- OPAQUE auth (the server never sees a password-equivalent) -----
 
 /// How long an in-flight login may take before its state is discarded.
@@ -224,8 +339,8 @@ async function opaqueRegisterFinish(env: Env, request: Request): Promise<Respons
   )
     .bind(id, email, registrationRecord, start.plan, start.validUntil, trialStartedAt, Date.now())
     .run();
-  const token = await startSession(env, id);
-  return json({ token, plan: start.plan });
+  // 2FA is mandatory: a new account must set it up before it gets a session.
+  return json({ enrollRequired: true, ticket: await startTicket(env, id, "enroll"), plan: start.plan });
 }
 
 /// Login, step 1: the server response plus a short-lived id holding its handshake state.
@@ -282,11 +397,15 @@ async function opaqueLoginFinish(env: Env, request: Request): Promise<Response> 
   }
   if (!row.account_id) return json({ error: "invalid_credentials" }, 401);
 
-  const account = await env.DB.prepare("SELECT plan FROM accounts WHERE id = ?")
+  // 2FA is mandatory: never start a session here. Hand back a ticket and let the
+  // client complete the second factor (or set it up when the account has none).
+  const account = await env.DB.prepare("SELECT totp_enabled_at FROM accounts WHERE id = ?")
     .bind(row.account_id)
-    .first<{ plan: string }>();
-  const token = await startSession(env, row.account_id);
-  return json({ token, plan: account?.plan ?? "active" });
+    .first<{ totp_enabled_at: number | null }>();
+  if (account?.totp_enabled_at) {
+    return json({ twoFactorRequired: true, ticket: await startTicket(env, row.account_id, "totp") });
+  }
+  return json({ enrollRequired: true, ticket: await startTicket(env, row.account_id, "enroll") });
 }
 
 /// Conversion: attach an OPAQUE record to an already-authenticated (legacy) account.
@@ -330,6 +449,99 @@ async function opaqueUpgradeFinish(env: Env, account: AccountRow, request: Reque
       .run();
   }
   return json({ ok: true, passwordChangedAt: changedAt ?? account.password_changed_at ?? null });
+}
+
+// ----- Two-step verification handlers -----
+
+/// Enrolment, step 1: generate a secret for the account behind the ticket.
+async function totpEnrollStart(env: Env, request: Request): Promise<Response> {
+  const body = await readJson<{ ticket?: unknown }>(request);
+  const ticket = str(body?.ticket);
+  if (!ticket) return json({ error: "invalid_request" }, 400);
+  if (!(await allow(env, `totpenroll:${clientIp(request)}`, 60, 600))) return json({ error: "rate_limited" }, 429);
+  const accountId = await ticketAccount(env, ticket, "enroll");
+  if (!accountId) return json({ error: "invalid_ticket" }, 401);
+
+  const secret = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+  await env.DB.prepare(
+    "INSERT INTO totp_pending (account_id, secret, expires_at) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET secret = excluded.secret, expires_at = excluded.expires_at",
+  )
+    .bind(accountId, secret, Date.now() + TICKET_TTL_MS)
+    .run();
+  const email = (await env.DB.prepare("SELECT email FROM accounts WHERE id = ?").bind(accountId).first<{ email: string }>())
+    ?.email ?? "";
+  const otpauthUri = `otpauth://totp/${encodeURIComponent(`Lados:${email}`)}?secret=${secret}&issuer=Lados&algorithm=SHA1&digits=6&period=30`;
+  return json({ secret, otpauthUri });
+}
+
+/// Enrolment, step 2: confirm a code, enable 2FA, return backup codes and a session.
+async function totpEnrollConfirm(env: Env, request: Request): Promise<Response> {
+  const body = await readJson<{ ticket?: unknown; code?: unknown }>(request);
+  const ticket = str(body?.ticket);
+  const code = str(body?.code);
+  if (!ticket || !code) return json({ error: "invalid_request" }, 400);
+  if (!(await allow(env, `totpconfirm:${clientIp(request)}`, 60, 600))) return json({ error: "rate_limited" }, 429);
+  const accountId = await ticketAccount(env, ticket, "enroll");
+  if (!accountId) return json({ error: "invalid_ticket" }, 401);
+
+  const pending = await env.DB.prepare("SELECT secret, expires_at FROM totp_pending WHERE account_id = ?")
+    .bind(accountId)
+    .first<{ secret: string; expires_at: number }>();
+  if (!pending || pending.expires_at <= Date.now()) return json({ error: "no_pending_enrollment" }, 400);
+
+  const step = await verifyTotpCode(pending.secret, code, null);
+  if (step === null) return json({ error: "invalid_code" }, 401);
+
+  await env.DB.prepare("UPDATE accounts SET totp_secret = ?, totp_enabled_at = ?, totp_last_step = ? WHERE id = ?")
+    .bind(pending.secret, Date.now(), step, accountId)
+    .run();
+  await env.DB.prepare("DELETE FROM totp_pending WHERE account_id = ?").bind(accountId).run();
+  const backupCodes = await issueBackupCodes(env, accountId);
+  return json({ ...(await sessionAndPlan(env, accountId)), backupCodes });
+}
+
+/// Login, step 3: verify the authenticator code and start the session.
+async function totpVerifyLogin(env: Env, request: Request): Promise<Response> {
+  const body = await readJson<{ ticket?: unknown; code?: unknown }>(request);
+  const ticket = str(body?.ticket);
+  const code = str(body?.code);
+  if (!ticket || !code) return json({ error: "invalid_request" }, 400);
+  if (!(await allow(env, `totpverify:${clientIp(request)}`, 60, 600))) return json({ error: "rate_limited" }, 429);
+  const accountId = await ticketAccount(env, ticket, "totp");
+  if (!accountId) return json({ error: "invalid_ticket" }, 401);
+
+  const account = await env.DB.prepare("SELECT totp_secret, totp_last_step FROM accounts WHERE id = ?")
+    .bind(accountId)
+    .first<{ totp_secret: string | null; totp_last_step: number | null }>();
+  if (!account?.totp_secret) return json({ error: "no_totp" }, 400);
+
+  const step = await verifyTotpCode(account.totp_secret, code, account.totp_last_step ?? null);
+  if (step === null) return json({ error: "invalid_code" }, 401);
+  await env.DB.prepare("UPDATE accounts SET totp_last_step = ? WHERE id = ?").bind(step, accountId).run();
+  return json(await sessionAndPlan(env, accountId));
+}
+
+/// Login with a backup code instead of the app.
+async function totpBackupLogin(env: Env, request: Request): Promise<Response> {
+  const body = await readJson<{ ticket?: unknown; code?: unknown }>(request);
+  const ticket = str(body?.ticket);
+  const code = str(body?.code);
+  if (!ticket || !code) return json({ error: "invalid_request" }, 400);
+  if (!(await allow(env, `totpbackup:${clientIp(request)}`, 60, 600))) return json({ error: "rate_limited" }, 429);
+  const accountId = await ticketAccount(env, ticket, "totp");
+  if (!accountId) return json({ error: "invalid_ticket" }, 401);
+
+  const hash = await sha256Hex(code.trim().toLowerCase());
+  const row = await env.DB.prepare(
+    "SELECT code_hash FROM backup_codes WHERE account_id = ? AND code_hash = ? AND used_at IS NULL",
+  )
+    .bind(accountId, hash)
+    .first<{ code_hash: string }>();
+  if (!row) return json({ error: "invalid_code" }, 401);
+  await env.DB.prepare("UPDATE backup_codes SET used_at = ? WHERE account_id = ? AND code_hash = ?")
+    .bind(Date.now(), accountId, hash)
+    .run();
+  return json(await sessionAndPlan(env, accountId));
 }
 
 async function me(env: Env, account: AccountRow): Promise<Response> {
@@ -835,6 +1047,10 @@ export default {
       if (path === "/auth/register/finish" && method === "POST") return await opaqueRegisterFinish(env, request);
       if (path === "/auth/login/start" && method === "POST") return await opaqueLoginStart(env, request);
       if (path === "/auth/login/finish" && method === "POST") return await opaqueLoginFinish(env, request);
+      if (path === "/auth/totp/enroll" && method === "POST") return await totpEnrollStart(env, request);
+      if (path === "/auth/totp/enroll/confirm" && method === "POST") return await totpEnrollConfirm(env, request);
+      if (path === "/auth/totp/verify" && method === "POST") return await totpVerifyLogin(env, request);
+      if (path === "/auth/totp/backup" && method === "POST") return await totpBackupLogin(env, request);
       if (path === "/health") return json({ ok: true });
       if (path === "/billing/webhook" && method === "POST") {
         if (!(await allow(env, `webhook:ip:${clientIp(request)}`, 240, 60))) return json({ error: "rate_limited" }, 429);

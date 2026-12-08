@@ -9,6 +9,11 @@ name: Android
 
 on:
   workflow_dispatch:
+    inputs:
+      staging:
+        description: "Build a staging APK (points at the staging sync server; updates disabled)"
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -70,7 +75,18 @@ jobs:
 
       # Release APKs are signed with the debug key (see gen/android/app/build.gradle.kts),
       # so the artifact installs on a phone without extra secrets.
-      - name: Build APKs
+      - name: Build APKs (release)
+        if: ${{ !inputs.staging }}
+        run: npx tauri android build --apk --features sync
+
+      # A staging build points at the staging sync server and is marked as a test build
+      # (in-app updates stay off). Only set `LADOS_CHANNEL` here: an empty value would
+      # otherwise flag a normal release build as a test build.
+      - name: Build APKs (staging)
+        if: ${{ inputs.staging }}
+        env:
+          LADOS_SYNC_SERVER: https://lados-sync-staging.ladospwm.workers.dev
+          LADOS_CHANNEL: staging
         run: npx tauri android build --apk --features sync
 
       - name: Upload APKs

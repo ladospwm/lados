@@ -319,7 +319,7 @@ export async function openSyncCenter(): Promise<void> {
     size: "large",
     body: container,
     hideCancel: true,
-    submitLabel: "Done",
+    submitLabel: "Close",
     onSubmit: () => true,
   });
 }
@@ -341,6 +341,7 @@ function signInForm(
   onNeedsSetup: () => void,
   refresh: () => void,
 ): HTMLElement {
+  let mode: "in" | "up" = "in";
   const email = h("input", {
     class: "input",
     type: "email",
@@ -351,24 +352,40 @@ function signInForm(
   const password = passwordInput({ placeholder: "Master password", strength: true });
   const keyFile = keyFileField({});
   const error = h("p", { class: "form-error", hidden: true });
-  const signIn = h("button", { type: "button", class: "button primary" }, "Sign in");
-  const create = h("button", { type: "button", class: "button" }, "Create account");
-  const setBusy = (busy: boolean) => {
-    signIn.disabled = busy;
-    create.disabled = busy;
+
+  const tabIn = h("button", { type: "button", class: "segmented__tab" }, "Sign in");
+  const tabUp = h("button", { type: "button", class: "segmented__tab" }, "Create account");
+  const primary = h("button", { type: "button", class: "button primary" }, "Sign in");
+  const note = h("p", { class: "sync-step-note muted" });
+
+  const setMode = (next: "in" | "up") => {
+    mode = next;
+    tabIn.classList.toggle("active", next === "in");
+    tabUp.classList.toggle("active", next === "up");
+    primary.textContent = next === "in" ? "Sign in" : "Create account";
+    note.textContent =
+      next === "in"
+        ? "Sign in to sync your vaults across your devices, or to download them on this one. Your vault is encrypted here before it is uploaded; only your master password opens it."
+        : "Create a Lados Sync account to keep the same vault on all your devices. You will set up two-step verification next.";
+    error.hidden = true;
   };
+  tabIn.addEventListener("click", () => setMode("in"));
+  tabUp.addEventListener("click", () => setMode("up"));
+
   const showError = (message: string) => {
     error.textContent = message;
     error.hidden = false;
   };
 
-  const submit = async (mode: "in" | "up") => {
+  const submit = async () => {
     error.hidden = true;
     if (!email.value.trim()) {
+      showError("Enter your email address.");
       email.focus();
       return;
     }
     if (!password.value()) {
+      showError("Enter your master password.");
       password.input.focus();
       return;
     }
@@ -381,14 +398,15 @@ function signInForm(
         return;
       }
     }
-    setBusy(true);
+    primary.disabled = true;
+    const label = mode === "up" ? "Create account" : "Sign in";
+    primary.textContent = mode === "up" ? "Creating…" : "Signing in…";
     try {
       const result =
         mode === "up"
           ? await backend.syncRegister(email.value.trim(), password.value(), keyFile.value())
           : await backend.syncSignIn(email.value.trim(), password.value(), keyFile.value());
       if (result.step === "needsSetup") {
-        toast("Set up two-step verification to finish", "info");
         onNeedsSetup();
         return;
       }
@@ -396,29 +414,21 @@ function signInForm(
         onNeedsCode();
         return;
       }
-      // A session was produced directly (only a safety path; 2FA is mandatory).
       refresh();
     } catch (failure) {
-      if (isCredentialError(failure)) {
-        showError(
-          "Incorrect email or password. If you created the account with a key file, add it below; if you changed your master password on another device, sign in with the new one.",
-        );
-      } else {
-        toastError(failure);
-      }
-      setBusy(false);
+      showError(syncSignInError(failure));
+      primary.disabled = false;
+      primary.textContent = label;
     }
   };
-  signIn.addEventListener("click", () => void submit("in"));
-  create.addEventListener("click", () => void submit("up"));
+  primary.addEventListener("click", () => void submit());
+  setMode("in");
 
   return h(
     "div",
     { class: "stack" },
-    h("p", {
-      class: "muted",
-      text: "Sign in to sync your vaults across devices, or to download them on this one. Your vault is encrypted on this device before it is uploaded; only your master password opens it.",
-    }),
+    h("div", { class: "segmented" }, tabIn, tabUp),
+    note,
     store.status?.sync.serverUrl
       ? h("p", { class: "muted", text: `Server: ${store.status.sync.serverUrl}` })
       : null,
@@ -426,12 +436,28 @@ function signInForm(
     field("Master password", password.element, { target: password.input }),
     h("p", {
       class: "field-hint",
-      text: "This master password is your account password and the password of every vault you sync. It must be very strong.",
+      text: "This is your account password and the password of every vault you sync. It must be very strong.",
     }),
     field("Key file", keyFile.element, { hint: "Only if your account was created with one — leave it empty otherwise." }),
     error,
-    h("div", { class: "sync-center-actions" }, signIn, create),
+    h("div", { class: "sync-center-actions" }, primary),
   );
+}
+
+/** Turns internal failures — including a Rust panic — into a sentence a person can act on. */
+function syncSignInError(failure: unknown): string {
+  if (isCredentialError(failure)) {
+    return "Wrong email or master password. If you created the account with a key file, add it below; if you changed the master password on another device, use the new one.";
+  }
+  return deviceErrorMessage(failure);
+}
+
+/** Any failure, with a Rust panic turned into something a person can act on. */
+function deviceErrorMessage(failure: unknown): string {
+  const text = errorMessage(failure);
+  return /panic|event loop|task \d+/i.test(text)
+    ? "Something went wrong on this device while talking to the server. Please try again in a moment."
+    : text;
 }
 
 /** The code step: an authenticator code, or a one-time backup code. */
@@ -474,7 +500,7 @@ function codeStep(refresh: () => void): HTMLElement {
       toast("Signed in to Lados Sync", "success");
       refresh();
     } catch (failure) {
-      error.textContent = errorMessage(failure);
+      error.textContent = deviceErrorMessage(failure);
       error.hidden = false;
       verify.disabled = false;
     }
@@ -519,7 +545,7 @@ function enrollStep(refresh: () => void): HTMLElement {
       store.status = result.status;
       mount(panel, backupCodesStep(result.backupCodes, refresh));
     } catch (failure) {
-      error.textContent = errorMessage(failure);
+      error.textContent = deviceErrorMessage(failure);
       error.hidden = false;
       confirm.disabled = false;
     }
@@ -531,7 +557,7 @@ function enrollStep(refresh: () => void): HTMLElement {
       secretBox.textContent = enrollment.secret;
       qr.src = await QRCode.toDataURL(enrollment.otpauthUri, { margin: 1, width: 360 });
     } catch (failure) {
-      error.textContent = errorMessage(failure);
+      error.textContent = deviceErrorMessage(failure);
       error.hidden = false;
     }
   })();

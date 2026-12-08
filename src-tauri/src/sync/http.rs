@@ -22,6 +22,23 @@ pub struct Response {
 
 /// Sends one request. `if_match` maps to the `If-Match` header (0 when unknown),
 /// `json` sends a JSON body, `body` sends raw bytes.
+/// Builds the HTTP client with bundled Mozilla roots (`webpki-roots`) rather than the
+/// platform verifier: on Android that one panics until the JVM/Context are wired in,
+/// which is what made every sync call fail there.
+fn build_client() -> Result<Client> {
+    // The rustls crypto provider must be set process-wide before a config is built.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    let tls = rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Client::builder()
+        .timeout(Duration::from_secs(30))
+        .use_preconfigured_tls(tls)
+        .build()
+        .map_err(|error| Error::System(error.to_string()))
+}
+
 pub fn send(
     method: Method,
     url: &str,
@@ -30,10 +47,7 @@ pub fn send(
     json: Option<&Value>,
     body: Option<&[u8]>,
 ) -> Result<Response> {
-    let client = Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|error| Error::System(error.to_string()))?;
+    let client = build_client()?;
 
     let mut request = client.request(method, url);
     if let Some(token) = bearer {

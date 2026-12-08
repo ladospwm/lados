@@ -2153,6 +2153,36 @@ img.details-icon {
   text-align: center;
 }
 
+/* Sync: the Sign in / Create account switcher */
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.segmented__tab {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.segmented__tab.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.sync-step-note {
+  margin: 0;
+}
+
 .icon-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));

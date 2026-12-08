@@ -38,6 +38,91 @@ fn token_from(response: Response) -> Result<String> {
         .ok_or_else(|| Error::System(format!("unexpected auth response ({})", response.status)))
 }
 
+/// The three ways a sign-in can end now that 2FA is mandatory.
+pub enum LoginOutcome {
+    /// A session token (only once 2FA is satisfied).
+    Token(String),
+    /// The account has 2FA: send a code for this ticket.
+    TwoFactorRequired(String),
+    /// The account has no 2FA yet: it must be set up before a session is issued.
+    EnrollRequired(String),
+}
+
+fn login_outcome(response: Response) -> Result<LoginOutcome> {
+    let value = response.value.as_ref();
+    let field = |key: &str| value.and_then(|v| v.get(key)).and_then(|v| v.as_str()).map(str::to_string);
+    if let Some(token) = field("token") {
+        return Ok(LoginOutcome::Token(token));
+    }
+    if let Some(ticket) = field("ticket") {
+        if value.and_then(|v| v.get("twoFactorRequired")).and_then(|v| v.as_bool()) == Some(true) {
+            return Ok(LoginOutcome::TwoFactorRequired(ticket));
+        }
+        if value.and_then(|v| v.get("enrollRequired")).and_then(|v| v.as_bool()) == Some(true) {
+            return Ok(LoginOutcome::EnrollRequired(ticket));
+        }
+    }
+    Err(Error::System(format!("unexpected auth response ({})", response.status)))
+}
+
+/// Two-step verification: start enrolment, returning `(secret, otpauthUri)`.
+pub fn totp_enroll_start(base: &str, ticket: &str) -> Result<(String, String)> {
+    let url = format!("{}/auth/totp/enroll", base.trim_end_matches('/'));
+    let body = json!({ "ticket": ticket });
+    let response = http::send(Method::POST, &url, None, None, Some(&body), None)?;
+    match response.status {
+        200 => Ok((string_at(&response, "secret")?, string_at(&response, "otpauthUri")?)),
+        401 => Err(Error::invalid("That sign-in attempt expired. Start again.")),
+        _ => Err(Error::System(format!("2FA enrolment failed ({})", response.status))),
+    }
+}
+
+/// Confirms enrolment with a code, returning `(token, backupCodes)` — the session.
+pub fn totp_enroll_confirm(base: &str, ticket: &str, code: &str) -> Result<(String, Vec<String>)> {
+    let url = format!("{}/auth/totp/enroll/confirm", base.trim_end_matches('/'));
+    let body = json!({ "ticket": ticket, "code": code });
+    let response = http::send(Method::POST, &url, None, None, Some(&body), None)?;
+    match response.status {
+        200 => {
+            let token = string_at(&response, "token")?;
+            let codes = response
+                .value
+                .as_ref()
+                .and_then(|value| value.get("backupCodes"))
+                .and_then(|value| value.as_array())
+                .map(|values| values.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            Ok((token, codes))
+        }
+        401 => Err(Error::invalid("That code is not valid. Try the next one.")),
+        _ => Err(Error::System(format!("2FA confirmation failed ({})", response.status))),
+    }
+}
+
+/// Login, code step.
+pub fn totp_verify(base: &str, ticket: &str, code: &str) -> Result<String> {
+    let url = format!("{}/auth/totp/verify", base.trim_end_matches('/'));
+    let body = json!({ "ticket": ticket, "code": code });
+    let response = http::send(Method::POST, &url, None, None, Some(&body), None)?;
+    match response.status {
+        200 => token_from(response),
+        401 => Err(Error::invalid("That code is not valid. Try the next one.")),
+        _ => Err(Error::System(format!("2FA failed ({})", response.status))),
+    }
+}
+
+/// Login with a backup code instead of the authenticator app.
+pub fn totp_backup(base: &str, ticket: &str, code: &str) -> Result<String> {
+    let url = format!("{}/auth/totp/backup", base.trim_end_matches('/'));
+    let body = json!({ "ticket": ticket, "code": code });
+    let response = http::send(Method::POST, &url, None, None, Some(&body), None)?;
+    match response.status {
+        200 => token_from(response),
+        401 => Err(Error::invalid("That backup code is not valid, or was already used.")),
+        _ => Err(Error::System(format!("backup code failed ({})", response.status))),
+    }
+}
+
 /// Returns the server vault for this vault identity, creating it if the account has none.
 /// The label is sent only as ciphertext, so the server never learns the vault's name.
 pub fn ensure_vault(base: &str, token: &str, vault_uuid: &str, name_cipher: &str) -> Result<String> {
@@ -257,12 +342,12 @@ pub fn opaque_register_start(base: &str, email: &str, registration_request: &str
     }
 }
 
-pub fn opaque_register_finish(base: &str, email: &str, registration_record: &str) -> Result<String> {
+pub fn opaque_register_finish(base: &str, email: &str, registration_record: &str) -> Result<LoginOutcome> {
     let url = format!("{}/auth/register/finish", base.trim_end_matches('/'));
     let body = json!({ "email": email, "registrationRecord": registration_record });
     let response = http::send(Method::POST, &url, None, None, Some(&body), None)?;
     match response.status {
-        200 => token_from(response),
+        200 => login_outcome(response),
         409 => Err(Error::invalid("That email is already registered")),
         _ => Err(Error::System(format!("register failed ({})", response.status))),
     }
@@ -279,12 +364,12 @@ pub fn opaque_login_start(base: &str, email: &str, start_login_request: &str) ->
     Ok((string_at(&response, "loginId")?, string_at(&response, "loginResponse")?))
 }
 
-pub fn opaque_login_finish(base: &str, login_id: &str, finish_login_request: &str) -> Result<String> {
+pub fn opaque_login_finish(base: &str, login_id: &str, finish_login_request: &str) -> Result<LoginOutcome> {
     let url = format!("{}/auth/login/finish", base.trim_end_matches('/'));
     let body = json!({ "loginId": login_id, "finishLoginRequest": finish_login_request });
     let response = http::send(Method::POST, &url, None, None, Some(&body), None)?;
     match response.status {
-        200 => token_from(response),
+        200 => login_outcome(response),
         401 => Err(Error::InvalidCredentials),
         _ => Err(Error::System(format!("login failed ({})", response.status))),
     }

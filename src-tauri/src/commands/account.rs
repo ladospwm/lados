@@ -224,7 +224,12 @@ pub async fn resync_labels(app: AppHandle) -> Result<AppStatus> {
 /// only off-device copy and cancels the subscription. So it asks for the account credential again
 /// (M7) — a mis-click, or somebody at an unlocked machine, must not be able to do it.
 #[tauri::command]
-pub async fn sync_delete_account(app: AppHandle, password: String, key_file: Option<String>) -> Result<AppStatus> {
+pub async fn sync_delete_account(
+    app: AppHandle,
+    password: String,
+    key_file: Option<String>,
+    code: String,
+) -> Result<AppStatus> {
     #[cfg(feature = "sync")]
     {
         run_blocking(move || {
@@ -237,10 +242,11 @@ pub async fn sync_delete_account(app: AppHandle, password: String, key_file: Opt
 
             let password = Zeroizing::new(password);
             let composite = composite_key(&password, key_file.as_deref())?;
-            // Verify the password with a fresh login and use **that** session for the delete. The
-            // server only accepts a recently created session for this irreversible action, so a
-            // stolen long-lived token is not enough on its own (the red-team report, M7).
-            let fresh = reauth_token(&account.server_url, &account.email, &composite)?;
+            // Verify the password with a fresh login (plus the 2FA code, which is mandatory) and
+            // use **that** session for the delete. The server only accepts a recently created
+            // session for this irreversible action, so a stolen long-lived token is not enough on
+            // its own (the red-team report, M7).
+            let fresh = reauth_token(&account.server_url, &account.email, &composite, &code)?;
 
             crate::sync::delete_account(&account.server_url, &fresh)?;
             state.update_settings(|settings| {
@@ -253,7 +259,7 @@ pub async fn sync_delete_account(app: AppHandle, password: String, key_file: Opt
     }
     #[cfg(not(feature = "sync"))]
     {
-        let _ = (app, password, key_file);
+        let _ = (app, password, key_file, code);
         Err(Error::invalid("Sync is not available in this build"))
     }
 }

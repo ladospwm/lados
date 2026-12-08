@@ -122,6 +122,27 @@ pub struct AppState {
     /// The last deletion in the open vault, kept in memory so the interface can offer an undo
     /// (the red-team report, M10). Holds the vault path too, so it cannot be undone into another.
     undo_delete: Mutex<Option<(PathBuf, Deleted)>>,
+    /// A sync sign-in waiting for its second factor (TOTP). Holds the account
+    /// context between the password step and the code; cleared once signed in.
+    pending_sync: Mutex<Option<PendingSyncAuth>>,
+}
+
+/// Context kept between the password step and the second factor of a sync sign-in.
+/// In memory only; `label` is a secret derived from the master password.
+#[derive(Clone)]
+pub struct PendingSyncAuth {
+    pub base: String,
+    pub email: String,
+    pub label: String,
+    pub ticket: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingSyncPurpose {
+    /// The account has 2FA; waiting for a code.
+    Totp,
+    /// The account has no 2FA yet; it must be set up before signing in.
+    Enroll,
 }
 
 impl AppState {
@@ -145,11 +166,27 @@ impl AppState {
             allowed_reveals: Mutex::new(HashSet::new()),
             tray_available: AtomicBool::new(false),
             undo_delete: Mutex::new(None),
+            pending_sync: Mutex::new(None),
         }
     }
 
     pub fn session(&self) -> MutexGuard<'_, Session> {
         lock(&self.session)
+    }
+
+    /// Remembers a sign-in that is waiting for its second factor (TOTP).
+    pub fn set_pending_sync(&self, pending: Option<PendingSyncAuth>) {
+        *lock(&self.pending_sync) = pending;
+    }
+
+    /// Takes the pending sign-in, if any (second factor done, or abandoned).
+    pub fn take_pending_sync(&self) -> Option<PendingSyncAuth> {
+        lock(&self.pending_sync).take()
+    }
+
+    /// A copy of the pending sign-in, without clearing it.
+    pub fn pending_sync(&self) -> Option<PendingSyncAuth> {
+        lock(&self.pending_sync).clone()
     }
 
     pub fn settings(&self) -> MutexGuard<'_, Settings> {

@@ -403,3 +403,32 @@ pub struct ImportSummary {
     /// KeePass attachments are not supported, so they are counted and reported.
     pub attachments_skipped: usize,
 }
+
+/// The outcome of a sync sign-in. Two-step verification is mandatory, so a password
+/// check alone never yields a session.
+#[derive(Debug, Serialize)]
+#[serde(tag = "step", rename_all = "camelCase")]
+pub enum SyncSignInResult {
+    /// A session was produced (kept for safety; 2FA is normally mandatory).
+    SignedIn(Box<AppStatus>),
+    /// The account has 2FA: send a code for this ticket.
+    NeedsCode { ticket: String },
+    /// The account has no 2FA yet: it must be set up before a session is issued.
+    NeedsSetup { ticket: String },
+}
+
+/// The secret and the URI to render as a QR when setting up 2FA.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpEnrollment {
+    pub secret: String,
+    pub otpauth_uri: String,
+}
+
+/// Enrolment finished: the new session plus the one-time backup codes to show the user.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpConfirmResult {
+    pub status: AppStatus,
+    pub backup_codes: Vec<String>,
+}

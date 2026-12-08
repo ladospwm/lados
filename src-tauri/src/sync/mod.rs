@@ -13,10 +13,10 @@ mod opaque;
 mod remote;
 
 pub use account::{
-    AccountInfo, CloudVault, DEFAULT_SERVER, auth_secret, billing_cancel, billing_checkout, billing_resume,
-    delete_account, delete_vault, ensure_vault, list_vaults, me, opaque_login_finish, opaque_login_start,
-    opaque_register_finish, opaque_register_start, opaque_upgrade_finish, opaque_upgrade_start,
-    set_vault_label, sign_out_everywhere,
+    AccountInfo, CloudVault, DEFAULT_SERVER, LoginOutcome, auth_secret, billing_cancel, billing_checkout,
+    billing_resume, delete_account, delete_vault, ensure_vault, list_vaults, me, opaque_login_finish,
+    opaque_login_start, opaque_register_finish, opaque_register_start, opaque_upgrade_finish, opaque_upgrade_start,
+    set_vault_label, sign_out_everywhere, totp_backup, totp_enroll_confirm, totp_enroll_start, totp_verify,
 };
 pub use engine::{SyncOutcome, add_recovery_to_cloud, recover_cloud_vault, rekey, sync};
 pub use http::HttpRemote;

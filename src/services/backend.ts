@@ -23,7 +23,10 @@ import type {
   RecoveryView,
   RevisionSummary,
   SyncView,
+  SyncSignInResult,
   TemplateDefinition,
+  TotpConfirmResult,
+  TotpEnrollment,
   UrlMatchHit,
   Uuid,
   VaultView,
@@ -147,9 +150,13 @@ export const backend = {
   getAutostart: () => call<boolean>("get_autostart"),
   setAutostart: (enabled: boolean) => call<void>("set_autostart", { enabled }),
   syncSignIn: (email: string, password: string, keyFile: string | null) =>
-    call<AppStatus>("sync_sign_in", { email, password, keyFile }),
+    call<SyncSignInResult>("sync_sign_in", { email, password, keyFile }),
   syncRegister: (email: string, password: string, keyFile: string | null) =>
-    call<AppStatus>("sync_register", { email, password, keyFile }),
+    call<SyncSignInResult>("sync_register", { email, password, keyFile }),
+  syncTotpEnroll: () => call<TotpEnrollment>("sync_totp_enroll"),
+  syncTotpConfirm: (code: string) => call<TotpConfirmResult>("sync_totp_confirm", { code }),
+  syncTotpVerify: (code: string) => call<AppStatus>("sync_totp_verify", { code }),
+  syncTotpBackup: (code: string) => call<AppStatus>("sync_totp_backup", { code }),
   syncSignOut: () => call<AppStatus>("sync_sign_out"),
   syncSignOutEverywhere: () => call<AppStatus>("sync_sign_out_everywhere"),
   syncRefresh: () => call<AppStatus>("sync_refresh"),
@@ -177,8 +184,8 @@ export const backend = {
     call<AppStatus>("sync_download", { serverVaultId, folder, password, keyFile }),
   pickFolder: (title: string) => call<string | null>("pick_folder", { title }),
   syncNow: () => call<MergeReport>("sync_now"),
-  syncDeleteAccount: (password: string, keyFile: string | null) =>
-    call<AppStatus>("sync_delete_account", { password, keyFile }),
+  syncDeleteAccount: (password: string, keyFile: string | null, code: string) =>
+    call<AppStatus>("sync_delete_account", { password, keyFile, code }),
   syncStatus: () => call<SyncView>("sync_status"),
 
   // Folders and icons

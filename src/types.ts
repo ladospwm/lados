@@ -138,6 +138,26 @@ export interface SyncView {
   pendingAccountPassword: boolean;
 }
 
+/** The outcome of a sync sign-in: 2FA is mandatory, so a password alone is not enough. */
+export type SyncSignInStep = "signedIn" | "needsCode" | "needsSetup";
+export interface SyncSignInResult {
+  step: SyncSignInStep;
+  /** Present for `needsCode` / `needsSetup`; sent back with the code. */
+  ticket?: string;
+}
+
+/** The secret and the URI to render as a QR when setting up 2FA. */
+export interface TotpEnrollment {
+  secret: string;
+  otpauthUri: string;
+}
+
+/** Enrolment finished: the new session plus the one-time backup codes to show. */
+export interface TotpConfirmResult {
+  status: AppStatus;
+  backupCodes: string[];
+}
+
 /** A vault that has a cloud copy, with the local copies on this device. */
 export interface CloudVaultView {
   name: string;

@@ -2,6 +2,7 @@
 // It is deliberately separate from Settings, because it is not a preference.
 
 import { listen } from "@tauri-apps/api/event";
+import QRCode from "qrcode";
 import { performSync } from "../app";
 import { backend, isCredentialError } from "../services/backend";
 import { store } from "../state/store";
@@ -323,8 +324,23 @@ export async function openSyncCenter(): Promise<void> {
   });
 }
 
-/** The form shown when no account is signed in on this device. */
+/** The form shown when no account is signed in on this device. Two-step verification is
+ *  mandatory, so signing in is a short flow: password → code (or set-up for a new account). */
 function signInSection(refresh: () => void): HTMLElement {
+  const panel = h("div", { class: "stack" });
+  const showForm = () => mount(panel, signInForm(showCode, showEnroll, refresh));
+  const showCode = () => mount(panel, codeStep(refresh));
+  const showEnroll = () => mount(panel, enrollStep(refresh));
+  showForm();
+  return panel;
+}
+
+/** Email + master password (and key file); starts the sign-in flow. */
+function signInForm(
+  onNeedsCode: () => void,
+  onNeedsSetup: () => void,
+  refresh: () => void,
+): HTMLElement {
   const email = h("input", {
     class: "input",
     type: "email",
@@ -367,11 +383,20 @@ function signInSection(refresh: () => void): HTMLElement {
     }
     setBusy(true);
     try {
-      store.status =
+      const result =
         mode === "up"
           ? await backend.syncRegister(email.value.trim(), password.value(), keyFile.value())
           : await backend.syncSignIn(email.value.trim(), password.value(), keyFile.value());
-      toast(mode === "up" ? "Account created" : "Signed in to Lados Sync", "success");
+      if (result.step === "needsSetup") {
+        toast("Set up two-step verification to finish", "info");
+        onNeedsSetup();
+        return;
+      }
+      if (result.step === "needsCode") {
+        onNeedsCode();
+        return;
+      }
+      // A session was produced directly (only a safety path; 2FA is mandatory).
       refresh();
     } catch (failure) {
       if (isCredentialError(failure)) {
@@ -406,6 +431,153 @@ function signInSection(refresh: () => void): HTMLElement {
     field("Key file", keyFile.element, { hint: "Only if your account was created with one — leave it empty otherwise." }),
     error,
     h("div", { class: "sync-center-actions" }, signIn, create),
+  );
+}
+
+/** The code step: an authenticator code, or a one-time backup code. */
+function codeStep(refresh: () => void): HTMLElement {
+  const code = h("input", {
+    class: "input mono",
+    inputmode: "numeric",
+    autocomplete: "one-time-code",
+    placeholder: "123456",
+    maxlength: "6",
+    "data-autofocus": "",
+  });
+  const backup = h("input", {
+    class: "input mono",
+    placeholder: "abcde-12345",
+    autocomplete: "off",
+    hidden: true,
+  });
+  const useBackup = h("button", { type: "button", class: "link-button" }, "Use a backup code");
+  const verify = h("button", { type: "button", class: "button primary" }, "Verify");
+  const error = h("p", { class: "form-error", hidden: true });
+  let usingBackup = false;
+  useBackup.addEventListener("click", () => {
+    usingBackup = !usingBackup;
+    code.hidden = usingBackup;
+    backup.hidden = !usingBackup;
+    useBackup.textContent = usingBackup ? "Use the app instead" : "Use a backup code";
+    (usingBackup ? backup : code).focus();
+  });
+  verify.addEventListener("click", async () => {
+    error.hidden = true;
+    const value = (usingBackup ? backup.value : code.value).trim();
+    if (!value) {
+      (usingBackup ? backup : code).focus();
+      return;
+    }
+    verify.disabled = true;
+    try {
+      store.status = usingBackup ? await backend.syncTotpBackup(value) : await backend.syncTotpVerify(value);
+      toast("Signed in to Lados Sync", "success");
+      refresh();
+    } catch (failure) {
+      error.textContent = errorMessage(failure);
+      error.hidden = false;
+      verify.disabled = false;
+    }
+  });
+  return h(
+    "div",
+    { class: "stack" },
+    h("h3", { text: "Two-step verification" }),
+    h("p", { class: "muted", text: "Enter the 6-digit code from your authenticator app." }),
+    field("Code", code, { target: code }),
+    field("Backup code", backup, { target: backup }),
+    useBackup,
+    error,
+    h("div", { class: "sync-center-actions" }, verify),
+  );
+}
+
+/** Enrolment: show a QR, confirm a code. Mandatory for new accounts. */
+function enrollStep(refresh: () => void): HTMLElement {
+  const panel = h("div", { class: "stack" });
+  const secretBox = h("code", { class: "mono totp-secret" });
+  const qr = h("img", { class: "totp-qr", alt: "Two-step verification QR code", width: 180, height: 180 });
+  const code = h("input", {
+    class: "input mono",
+    inputmode: "numeric",
+    autocomplete: "one-time-code",
+    placeholder: "123456",
+    maxlength: "6",
+  });
+  const confirm = h("button", { type: "button", class: "button primary" }, "Confirm and finish");
+  const error = h("p", { class: "form-error", hidden: true });
+
+  confirm.addEventListener("click", async () => {
+    error.hidden = true;
+    if (!code.value.trim()) {
+      code.focus();
+      return;
+    }
+    confirm.disabled = true;
+    try {
+      const result = await backend.syncTotpConfirm(code.value.trim());
+      store.status = result.status;
+      mount(panel, backupCodesStep(result.backupCodes, refresh));
+    } catch (failure) {
+      error.textContent = errorMessage(failure);
+      error.hidden = false;
+      confirm.disabled = false;
+    }
+  });
+
+  void (async () => {
+    try {
+      const enrollment = await backend.syncTotpEnroll();
+      secretBox.textContent = enrollment.secret;
+      qr.src = await QRCode.toDataURL(enrollment.otpauthUri, { margin: 1, width: 360 });
+    } catch (failure) {
+      error.textContent = errorMessage(failure);
+      error.hidden = false;
+    }
+  })();
+
+  mount(
+    panel,
+    h("h3", { text: "Set up two-step verification" }),
+    h("p", {
+      class: "muted",
+      text: "Two-step verification is required for Lados Sync. Scan this with your authenticator app (Google Authenticator, Aegis, 1Password…).",
+    }),
+    h(
+      "div",
+      { class: "totp-enroll" },
+      qr,
+      h(
+        "div",
+        { class: "stack" },
+        h("p", { class: "muted", text: "Or enter this key by hand:" }),
+        secretBox,
+      ),
+    ),
+    field("Code", code, { target: code }),
+    error,
+    h("div", { class: "sync-center-actions" }, confirm),
+  );
+  return panel;
+}
+
+/** Shown once, right after enrolment: the one-time backup codes. */
+function backupCodesStep(codes: string[], refresh: () => void): HTMLElement {
+  const done = h("button", { type: "button", class: "button primary" }, "I have saved them");
+  done.addEventListener("click", () => {
+    toast("Two-step verification is on", "success");
+    refresh();
+  });
+  return h(
+    "div",
+    { class: "stack" },
+    h("h3", { text: "Save your backup codes" }),
+    h("p", {
+      class: "muted",
+      text: "Keep these somewhere safe. Each one works once, and they are the only way in if you lose your phone.",
+    }),
+    h("ul", { class: "backup-codes" }, ...codes.map((value) => h("li", { class: "mono", text: value }))),
+    h("div", { class: "sync-center-actions" }, done),
   );
 }
 
@@ -925,8 +1097,28 @@ async function removeAccount(refresh: () => void): Promise<void> {
     "This deletes your account and every encrypted copy on the server, and cancels the subscription. Enter your sync master password. If you no longer know it: cancel the subscription in Paddle, or write to ladospwm@proton.me and we will remove the account.",
   );
   if (!current) return;
+  const codeInput = h("input", {
+    class: "input mono",
+    inputmode: "numeric",
+    autocomplete: "one-time-code",
+    placeholder: "123456",
+    maxlength: "6",
+    "data-autofocus": "",
+  });
+  const code = await showDialog<string>({
+    title: "Two-step verification",
+    size: "small",
+    body: field("Authenticator code", codeInput, { target: codeInput }),
+    submitLabel: "Delete account",
+    onSubmit: () => {
+      const value = codeInput.value.trim();
+      if (!value) throw new Error("Enter the code from your authenticator app");
+      return value;
+    },
+  });
+  if (!code) return;
   try {
-    store.status = await backend.syncDeleteAccount(current.password, current.keyFile);
+    store.status = await backend.syncDeleteAccount(current.password, current.keyFile, code);
     // Nothing is synced any more, so the old failure note must not outlive the account.
     store.syncError = null;
     toast("Account deleted");

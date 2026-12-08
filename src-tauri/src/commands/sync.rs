@@ -41,7 +41,7 @@ pub async fn sync_sign_in(
     email: String,
     password: String,
     key_file: Option<String>,
-) -> Result<AppStatus> {
+) -> Result<views::SyncSignInResult> {
     #[cfg(feature = "sync")]
     {
         run_blocking(move || {
@@ -56,21 +56,10 @@ pub async fn sync_sign_in(
             let auth = crate::sync::auth_secret(&composite, &email)?;
             let label = crypto::secret_to_base64(&crypto::label_key(&composite, &email)?);
             let base = crate::sync::DEFAULT_SERVER.to_string();
-            // OPAQUE sign-in: the server never sees a password-equivalent.
-            let token = opaque_login(&base, &email, auth.as_bytes())?;
-            state.update_settings(|settings| {
-                settings.sync_label_key = Some(label);
-                settings.sync_account = Some(crate::settings::SyncAccount {
-                    server_url: base.clone(),
-                    email,
-                    token: token.clone(),
-                    password_changed_at: None,
-                    plan: None,
-                    plan_valid_until: None,
-                });
-            })?;
-            remember_account(&state, &base, &token);
-            Ok(state.status())
+            // OPAQUE sign-in: the server never sees a password-equivalent. 2FA is mandatory,
+            // so this only starts the flow.
+            let outcome = opaque_login(&base, &email, auth.as_bytes())?;
+            into_pending(&state, base, email, label, outcome)
         })
         .await
     }
@@ -89,7 +78,7 @@ pub async fn sync_register(
     email: String,
     password: String,
     key_file: Option<String>,
-) -> Result<AppStatus> {
+) -> Result<views::SyncSignInResult> {
     #[cfg(feature = "sync")]
     {
         run_blocking(move || {
@@ -104,30 +93,152 @@ pub async fn sync_register(
             let auth = crate::sync::auth_secret(&composite, &email)?;
             let label = crypto::secret_to_base64(&crypto::label_key(&composite, &email)?);
             let base = crate::sync::DEFAULT_SERVER.to_string();
-            // OPAQUE registration: the server never sees a password-equivalent.
+            // OPAQUE registration: the server never sees a password-equivalent. A new account
+            // must set up 2FA before it gets a session (mandatory).
             let (state_b64, request) = crate::sync::registration_start(auth.as_bytes())?;
             let response = crate::sync::opaque_register_start(&base, &email, &request)?;
             let record = crate::sync::registration_finish(auth.as_bytes(), &state_b64, &response)?;
-            let token = crate::sync::opaque_register_finish(&base, &email, &record)?;
-            state.update_settings(|settings| {
-                settings.sync_label_key = Some(label);
-                settings.sync_account = Some(crate::settings::SyncAccount {
-                    server_url: base.clone(),
-                    email,
-                    token: token.clone(),
-                    password_changed_at: None,
-                    plan: None,
-                    plan_valid_until: None,
-                });
-            })?;
-            remember_account(&state, &base, &token);
-            Ok(state.status())
+            let outcome = crate::sync::opaque_register_finish(&base, &email, &record)?;
+            into_pending(&state, base, email, label, outcome)
         })
         .await
     }
     #[cfg(not(feature = "sync"))]
     {
         let _ = (app, email, password, key_file);
+        Err(Error::invalid("Sync is not available in this build"))
+    }
+}
+
+/// Stores the sign-in context and tells the interface which second-factor step is next.
+#[cfg(feature = "sync")]
+fn into_pending(
+    state: &AppState,
+    base: String,
+    email: String,
+    label: String,
+    outcome: crate::sync::LoginOutcome,
+) -> Result<views::SyncSignInResult> {
+    use crate::state::{PendingSyncAuth, PendingSyncPurpose};
+    use crate::sync::LoginOutcome;
+
+    let (ticket, purpose) = match outcome {
+        LoginOutcome::TwoFactorRequired(ticket) => (ticket, PendingSyncPurpose::Totp),
+        LoginOutcome::EnrollRequired(ticket) => (ticket, PendingSyncPurpose::Enroll),
+        LoginOutcome::Token(token) => {
+            // 2FA is mandatory, so this is only a safety net.
+            return Ok(views::SyncSignInResult::SignedIn(Box::new(finish_sign_in(
+                state, base, email, label, token,
+            )?)));
+        }
+    };
+    state.set_pending_sync(Some(PendingSyncAuth {
+        base,
+        email,
+        label,
+        ticket: ticket.clone(),
+    }));
+    Ok(match purpose {
+        PendingSyncPurpose::Totp => views::SyncSignInResult::NeedsCode { ticket },
+        PendingSyncPurpose::Enroll => views::SyncSignInResult::NeedsSetup { ticket },
+    })
+}
+
+/// Stores the session in the settings (after the second factor is satisfied).
+#[cfg(feature = "sync")]
+fn finish_sign_in(state: &AppState, base: String, email: String, label: String, token: String) -> Result<AppStatus> {
+    state.update_settings(|settings| {
+        settings.sync_label_key = Some(label);
+        settings.sync_account = Some(crate::settings::SyncAccount {
+            server_url: base.clone(),
+            email,
+            token: token.clone(),
+            password_changed_at: None,
+            plan: None,
+            plan_valid_until: None,
+        });
+    })?;
+    remember_account(state, &base, &token);
+    Ok(state.status())
+}
+
+/// Starts 2FA enrolment for the pending sign-in; returns the secret and QR URI.
+#[tauri::command]
+pub async fn sync_totp_enroll(app: AppHandle) -> Result<views::TotpEnrollment> {
+    #[cfg(feature = "sync")]
+    {
+        run_blocking(move || {
+            let state = app.state::<AppState>();
+            let pending = state.pending_sync().ok_or_else(|| Error::invalid("Start signing in again"))?;
+            let (secret, otpauth_uri) = crate::sync::totp_enroll_start(&pending.base, &pending.ticket)?;
+            Ok(views::TotpEnrollment { secret, otpauth_uri })
+        })
+        .await
+    }
+    #[cfg(not(feature = "sync"))]
+    {
+        let _ = app;
+        Err(Error::invalid("Sync is not available in this build"))
+    }
+}
+
+/// Confirms enrolment, signs in and returns the one-time backup codes.
+#[tauri::command]
+pub async fn sync_totp_confirm(app: AppHandle, code: String) -> Result<views::TotpConfirmResult> {
+    #[cfg(feature = "sync")]
+    {
+        run_blocking(move || {
+            let state = app.state::<AppState>();
+            let pending = state.take_pending_sync().ok_or_else(|| Error::invalid("Start signing in again"))?;
+            let (token, backup_codes) = crate::sync::totp_enroll_confirm(&pending.base, &pending.ticket, &code)?;
+            let status = finish_sign_in(&state, pending.base, pending.email, pending.label, token)?;
+            Ok(views::TotpConfirmResult { status, backup_codes })
+        })
+        .await
+    }
+    #[cfg(not(feature = "sync"))]
+    {
+        let _ = (app, code);
+        Err(Error::invalid("Sync is not available in this build"))
+    }
+}
+
+/// Login, code step: verifies the authenticator code and signs in.
+#[tauri::command]
+pub async fn sync_totp_verify(app: AppHandle, code: String) -> Result<AppStatus> {
+    #[cfg(feature = "sync")]
+    {
+        run_blocking(move || {
+            let state = app.state::<AppState>();
+            let pending = state.take_pending_sync().ok_or_else(|| Error::invalid("Start signing in again"))?;
+            let token = crate::sync::totp_verify(&pending.base, &pending.ticket, &code)?;
+            finish_sign_in(&state, pending.base, pending.email, pending.label, token)
+        })
+        .await
+    }
+    #[cfg(not(feature = "sync"))]
+    {
+        let _ = (app, code);
+        Err(Error::invalid("Sync is not available in this build"))
+    }
+}
+
+/// Login with a backup code instead of the authenticator app.
+#[tauri::command]
+pub async fn sync_totp_backup(app: AppHandle, code: String) -> Result<AppStatus> {
+    #[cfg(feature = "sync")]
+    {
+        run_blocking(move || {
+            let state = app.state::<AppState>();
+            let pending = state.take_pending_sync().ok_or_else(|| Error::invalid("Start signing in again"))?;
+            let token = crate::sync::totp_backup(&pending.base, &pending.ticket, &code)?;
+            finish_sign_in(&state, pending.base, pending.email, pending.label, token)
+        })
+        .await
+    }
+    #[cfg(not(feature = "sync"))]
+    {
+        let _ = (app, code);
         Err(Error::invalid("Sync is not available in this build"))
     }
 }

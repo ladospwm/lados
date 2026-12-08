@@ -491,7 +491,7 @@ fn label_key_for(state: &AppState, composite: &SecretKey, email: &str) -> Result
 /// Runs an OPAQUE login. Fails without detail when the account has no OPAQUE record yet, or
 /// when the password is wrong.
 #[cfg(feature = "sync")]
-fn opaque_login(base: &str, email: &str, secret: &[u8]) -> Result<String> {
+fn opaque_login(base: &str, email: &str, secret: &[u8]) -> Result<crate::sync::LoginOutcome> {
     let (state, request) = crate::sync::login_start(secret)?;
     let (login_id, response) = crate::sync::opaque_login_start(base, email, &request)?;
     let finish = crate::sync::login_finish(secret, &state, &response)?;
@@ -507,26 +507,35 @@ fn upgrade_to_opaque(base: &str, token: &str, secret: &[u8]) -> Result<()> {
     crate::sync::opaque_upgrade_finish(base, token, &record)
 }
 
-/// Verifies the account password with an OPAQUE login and returns the **fresh session token** that
-/// login produced. A wrong password is told apart from a network or server failure, so the caller can
-/// say which happened — it used to report "not your password" for any failure (the report, M7).
+/// Verifies the account password with an OPAQUE login and returns a **fresh session token**. Since
+/// 2FA is mandatory, the password alone yields a ticket, so a code is required too. A wrong
+/// password is told apart from a network or server failure (the report, M7).
 #[cfg(feature = "sync")]
-fn reauth_token(base: &str, email: &str, composite: &SecretKey) -> Result<String> {
+fn reauth_token(base: &str, email: &str, composite: &SecretKey, code: &str) -> Result<String> {
     let auth = crate::sync::auth_secret(composite, email)?;
-    match opaque_login(base, email, auth.as_bytes()) {
-        Ok(token) => Ok(token),
-        Err(Error::InvalidCredentials) => Err(Error::invalid(
+    let outcome = opaque_login(base, email, auth.as_bytes()).map_err(|error| match error {
+        Error::InvalidCredentials => Error::invalid(
             "That is not your sync master password. If you no longer know it, cancel the subscription in Paddle, or write to ladospwm@proton.me and we will remove the account.",
-        )),
-        Err(other) => Err(other),
+        ),
+        other => other,
+    })?;
+    match outcome {
+        crate::sync::LoginOutcome::Token(token) => Ok(token),
+        crate::sync::LoginOutcome::TwoFactorRequired(ticket) => crate::sync::totp_verify(base, &ticket, code),
+        crate::sync::LoginOutcome::EnrollRequired(_) => {
+            Err(Error::invalid("Sign in to Lados Sync and set up two-step verification first."))
+        }
     }
 }
 
-/// Whether `composite` is the account's master password, verified with an OPAQUE login. Nothing
-/// secret has to be remembered between sessions.
+/// Whether `composite` is the account's master password, verified with an OPAQUE login. Any
+/// successful login counts (a ticket now that 2FA is mandatory), so only a wrong password fails.
 #[cfg(feature = "sync")]
 fn is_the_account_password(base: &str, email: &str, composite: &SecretKey) -> bool {
-    reauth_token(base, email, composite).is_ok()
+    let Ok(auth) = crate::sync::auth_secret(composite, email) else {
+        return false;
+    };
+    opaque_login(base, email, auth.as_bytes()).is_ok()
 }
 
 /// Sends one step of a coordinated master-password change to the interface.

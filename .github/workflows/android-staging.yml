@@ -1,0 +1,72 @@
+name: Android (staging)
+
+# One-click staging APK. It points at the staging sync server and is marked as a
+# test build (in-app updates stay off), so it never touches production. Use it to
+# try sync and two-step verification from the branch you pick.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Build staging APK
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - name: Set up Android NDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "Android SDK: $SDK"
+          NDK="$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n1 || true)"
+          if [ -z "$NDK" ]; then
+            SDKMGR="$(find "$SDK"/cmdline-tools -name sdkmanager -type f 2>/dev/null | head -n1)"
+            echo "No NDK preinstalled; using sdkmanager at: $SDKMGR"
+            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            "$SDKMGR" --install "ndk;27.0.12077973"
+            NDK="$SDK/ndk/27.0.12077973"
+          fi
+          echo "Using NDK: $NDK"
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build staging APKs
+        env:
+          LADOS_SYNC_SERVER: https://lados-sync-staging.ladospwm.workers.dev
+          LADOS_CHANNEL: staging
+        run: npx tauri android build --apk --features sync
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lados-android-staging-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

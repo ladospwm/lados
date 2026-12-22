@@ -37,6 +37,7 @@ pub fn get_autofill_payload(state: State<'_, AppState>) -> Result<Vec<views::Aut
                 username: entry.content.username.clone(),
                 password: entry.content.password.clone(),
                 url: entry.content.url.clone(),
+                additional_urls: entry.content.additional_urls.clone(),
             })
             .collect())
     })

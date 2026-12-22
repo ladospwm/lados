@@ -76,6 +76,24 @@ function detailsView(details: EntryDetails): HTMLElement {
       ),
     );
   }
+  for (const extra of details.additionalUrls ?? []) {
+    rows.push(
+      fieldRow(
+        "Also matches",
+        h(
+          "a",
+          {
+            class: "link-button url",
+            href: /^[a-z][a-z0-9+.-]*:/i.test(extra) ? extra : `https://${extra}`,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: extra,
+          },
+        ),
+        [iconButton("copy", "Copy web address", () => void navigator.clipboard.writeText(extra).catch(toastError))],
+      ),
+    );
+  }
   if (details.expirationDate) {
     const state = expiryState(details.expirationDate);
     rows.push(

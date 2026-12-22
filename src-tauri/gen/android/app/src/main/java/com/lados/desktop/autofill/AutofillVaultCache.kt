@@ -13,7 +13,7 @@ object AutofillVaultCache {
     val title: String,
     val username: String,
     val password: String,
-    val url: String?,
+    val urls: List<String>,
   )
 
   private val entries = CopyOnWriteArrayList<Entry>()
@@ -27,13 +27,21 @@ object AutofillVaultCache {
     val array = JSONArray(json)
     for (i in 0 until array.length()) {
       val obj = array.getJSONObject(i)
+      val urls = ArrayList<String>()
+      obj.optString("url").takeIf { it.isNotEmpty() }?.let { urls.add(it) }
+      val extras = obj.optJSONArray("additionalUrls")
+      if (extras != null) {
+        for (j in 0 until extras.length()) {
+          extras.optString(j).takeIf { it.isNotEmpty() }?.let { urls.add(it) }
+        }
+      }
       parsed.add(
         Entry(
           id = obj.optString("id"),
           title = obj.optString("title"),
           username = obj.optString("username"),
           password = obj.optString("password"),
-          url = obj.optString("url").takeIf { it.isNotEmpty() },
+          urls = urls,
         ),
       )
     }
@@ -53,13 +61,17 @@ object AutofillVaultCache {
     data class Ranked(val entry: Entry, val rank: Int)
     val ranked = ArrayList<Ranked>()
     for (entry in entries) {
-      val entryHost = normalizeHost(hostOf(entry.url ?: continue) ?: continue) ?: continue
-      val rank = when {
-        page == entryHost -> 2
-        page.endsWith(".$entryHost") -> 1
-        else -> continue
+      var best = 0
+      for (url in entry.urls) {
+        val entryHost = normalizeHost(hostOf(url) ?: continue) ?: continue
+        val rank = when {
+          page == entryHost -> 2
+          page.endsWith(".$entryHost") -> 1
+          else -> 0
+        }
+        if (rank > best) best = rank
       }
-      ranked.add(Ranked(entry, rank))
+      if (best > 0) ranked.add(Ranked(entry, best))
     }
     ranked.sortWith(compareByDescending<Ranked> { it.rank }.thenBy { it.entry.title.lowercase() })
     return ranked.map { it.entry }

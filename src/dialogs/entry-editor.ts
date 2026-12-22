@@ -15,6 +15,7 @@ function emptyContent(): EntryContent {
     username: "",
     password: "",
     url: null,
+    additionalUrls: [],
     notes: null,
     expirationDate: null,
     icon: null,
@@ -276,6 +277,44 @@ export async function openEntryEditor(options: {
   url.addEventListener("change", () => {
     if (!title.value.trim() && url.value.trim()) title.value = hostOf(url.value);
   });
+
+  const extraUrlInputs: HTMLInputElement[] = [];
+  const extraUrlList = h("div", { class: "url-extra-list" });
+  const removeExtraUrl = (input: HTMLInputElement) => {
+    const index = extraUrlInputs.indexOf(input);
+    if (index >= 0) extraUrlInputs.splice(index, 1);
+    input.closest(".url-extra-row")?.remove();
+  };
+  const addExtraUrl = (value = "") => {
+    const input = h("input", {
+      class: "input",
+      value,
+      placeholder: "https://another.example",
+      spellcheck: false,
+      autocomplete: "off",
+    }) as HTMLInputElement;
+    const row = h(
+      "div",
+      { class: "url-extra-row" },
+      input,
+      iconButton("close", "Remove URL", () => removeExtraUrl(input)),
+    );
+    extraUrlInputs.push(input);
+    extraUrlList.append(row);
+    return input;
+  };
+  for (const extra of initial.additionalUrls ?? []) addExtraUrl(extra);
+  const addUrlButton = h(
+    "button",
+    {
+      type: "button",
+      class: "button small",
+      onClick: () => addExtraUrl().focus(),
+    },
+    svgIcon("plus"),
+    "Add URL",
+  );
+
   const folder = folderSelect(initialFolder);
   const expires = h("input", { class: "input", type: "date", value: initial.expirationDate ?? "" });
   const notes = h("textarea", { class: "input notes-input", rows: 4, value: initial.notes ?? "", spellcheck: false });
@@ -368,6 +407,7 @@ export async function openEntryEditor(options: {
     username: username.value,
     password: password.value(),
     url: url.value.trim() || null,
+    additionalUrls: extraUrlInputs.map((input) => input.value.trim()).filter(Boolean),
     notes: notes.value.trim() ? notes.value : null,
     expirationDate: expires.value || null,
     icon,
@@ -382,7 +422,14 @@ export async function openEntryEditor(options: {
   const usernameField = field("Username", username);
   const passwordField = field("Password", password.element, { target: password.input });
   const credentialsRow = h("div", { class: "grid-2" }, usernameField, passwordField);
-  const websiteField = field("Website", url);
+  const websiteField = h(
+    "div",
+    { class: "website-fields" },
+    field("Website", url),
+    extraUrlList,
+    h("div", { class: "website-fields__actions" }, addUrlButton),
+    h("p", { class: "field-hint", text: "Add every site that should match this login (e.g. app and web)." }),
+  );
   const notesField = field("Notes", notes);
   if (!canonical.has("title")) titleRow.hidden = true;
   if (!canonical.has("username")) usernameField.hidden = true;

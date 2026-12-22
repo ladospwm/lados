@@ -299,6 +299,7 @@ export interface EntryDetails {
   username: string;
   hasPassword: boolean;
   url: string | null;
+  additionalUrls: string[];
   notes: string | null;
   expirationDate: string | null;
   icon: Icon | null;
@@ -346,6 +347,8 @@ export interface EntryContent {
   username: string;
   password: string;
   url: string | null;
+  /** Extra websites that also match this login (autofill). */
+  additionalUrls: string[];
   notes: string | null;
   expirationDate: string | null;
   icon: Icon | null;

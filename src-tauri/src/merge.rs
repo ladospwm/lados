@@ -441,6 +441,7 @@ fn combine(base: &EntryContent, preferred: &EntryContent, other: &EntryContent) 
         username: pick(&base.username, &preferred.username, &other.username),
         password: pick(&base.password, &preferred.password, &other.password),
         url: pick(&base.url, &preferred.url, &other.url),
+        additional_urls: pick(&base.additional_urls, &preferred.additional_urls, &other.additional_urls),
         notes: pick(&base.notes, &preferred.notes, &other.notes),
         expiration_date: pick(&base.expiration_date, &preferred.expiration_date, &other.expiration_date),
         icon: pick(&base.icon, &preferred.icon, &other.icon),

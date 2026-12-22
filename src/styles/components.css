@@ -658,6 +658,19 @@ select.input.compact {
   flex: 1;
 }
 
+/* Hide the browser’s built-in password reveal (Edge/Chrome) — Lados has its own eye button. */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear,
+input[type="password"]::-webkit-credentials-auto-fill-button,
+input[type="password"]::-webkit-strong-password-auto-fill-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  appearance: none !important;
+}
+
 .input-group {
   display: flex;
   align-items: center;
@@ -695,6 +708,34 @@ select.input.compact {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.website-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.website-fields__actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.url-extra-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.url-extra-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.url-extra-row .input {
+  flex: 1;
+  min-width: 0;
 }
 
 .caps-lock {

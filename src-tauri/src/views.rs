@@ -276,6 +276,7 @@ pub struct AutofillPayloadEntry {
     pub username: String,
     pub password: String,
     pub url: Option<String>,
+    pub additional_urls: Vec<String>,
 }
 
 /// The details panel. Protected values are replaced by `None` until the user reveals them.
@@ -289,6 +290,7 @@ pub struct EntryDetails {
     pub username: String,
     pub has_password: bool,
     pub url: Option<String>,
+    pub additional_urls: Vec<String>,
     pub notes: Option<String>,
     pub expiration_date: Option<NaiveDate>,
     pub icon: Option<Icon>,
@@ -310,6 +312,7 @@ impl EntryDetails {
             username: content.username.clone(),
             has_password: !content.password.is_empty(),
             url: content.url.clone(),
+            additional_urls: content.additional_urls.clone(),
             notes: content.notes.clone(),
             expiration_date: content.expiration_date,
             icon: content.icon.clone(),

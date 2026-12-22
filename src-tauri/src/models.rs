@@ -229,7 +229,11 @@ pub struct EntryContent {
     pub title: String,
     pub username: String,
     pub password: String,
+    /// Primary website / app URL (shown first in the editor).
     pub url: Option<String>,
+    /// Extra URLs that also match this login (autofill, Find for URL). Empty on older vaults.
+    #[serde(default)]
+    pub additional_urls: Vec<String>,
     pub notes: Option<String>,
     #[zeroize(skip)]
     pub expiration_date: Option<NaiveDate>,
@@ -465,6 +469,18 @@ impl EntryContent {
         }
         self.username = self.username.trim().to_string();
         self.url = non_empty(self.url).map(|url| url.trim().to_string());
+        self.additional_urls = self
+            .additional_urls
+            .into_iter()
+            .map(|url| url.trim().to_string())
+            .filter(|url| !url.is_empty())
+            .collect();
+        // Drop extras that duplicate the primary URL (case-insensitive).
+        if let Some(primary) = self.url.as_deref() {
+            let primary_l = primary.to_lowercase();
+            self.additional_urls
+                .retain(|url| url.to_lowercase() != primary_l);
+        }
         self.notes = non_empty(self.notes);
         self.template = if self.template.trim().is_empty() {
             DEFAULT_TEMPLATE.to_string()
@@ -516,10 +532,23 @@ impl EntryContent {
         self
     }
 
+    /// Primary URL plus additional URLs, for matching and search.
+    pub fn all_urls(&self) -> impl Iterator<Item = &str> {
+        self.url
+            .as_deref()
+            .into_iter()
+            .chain(self.additional_urls.iter().map(String::as_str))
+    }
+
     /// Text used by the search box. Protected values are never searchable.
-    fn searchable_text(&self) -> String {        let mut text = format!("{}\n{}\n", self.title, self.username);
-        for value in [&self.url, &self.notes].into_iter().flatten() {
+    fn searchable_text(&self) -> String {
+        let mut text = format!("{}\n{}\n", self.title, self.username);
+        for value in self.all_urls() {
             text.push_str(value);
+            text.push('\n');
+        }
+        if let Some(notes) = &self.notes {
+            text.push_str(notes);
             text.push('\n');
         }
         for field in &self.custom_fields {
@@ -929,21 +958,27 @@ impl Vault {
     }
 
     /// Entries whose URL matches `page_url`, best matches first (exact host, then parent host).
+    /// Checks the primary URL and every additional URL; the best rank for that entry wins.
     pub fn entries_for_url(&self, page_url: &str) -> Vec<(Uuid, UrlMatchKind)> {
         let mut hits: Vec<(Uuid, UrlMatchKind)> = self
             .entries
             .iter()
             .filter_map(|entry| {
-                let url = entry.content.url.as_deref()?;
-                let kind = url_match_kind(page_url, url)?;
+                let kind = entry
+                    .content
+                    .all_urls()
+                    .filter_map(|url| url_match_kind(page_url, url))
+                    .max()?;
                 Some((entry.id, kind))
             })
             .collect();
-        hits.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| {
-            let title_a = self.entry(a.0).map(|e| e.content.title.as_str()).unwrap_or("");
-            let title_b = self.entry(b.0).map(|e| e.content.title.as_str()).unwrap_or("");
-            title_a.cmp(title_b)
-        }));
+        hits.sort_by(|a, b| {
+            b.1.cmp(&a.1).then_with(|| {
+                let title_a = self.entry(a.0).map(|e| e.content.title.as_str()).unwrap_or("");
+                let title_b = self.entry(b.0).map(|e| e.content.title.as_str()).unwrap_or("");
+                title_a.cmp(title_b)
+            })
+        });
         hits
     }
 
@@ -1235,6 +1270,18 @@ mod tests {
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0], (exact_id, UrlMatchKind::ExactHost));
         assert_eq!(hits[1], (parent_id, UrlMatchKind::ParentHost));
+    }
+
+    #[test]
+    fn entries_for_url_matches_additional_urls() {
+        let mut vault = Vault::new("Test").unwrap();
+        let mut entry = content("App");
+        entry.url = Some("https://app.example.com".into());
+        entry.additional_urls = vec!["https://accounts.example.com".into()];
+        let id = vault.add_entry(None, entry).unwrap();
+
+        let hits = vault.entries_for_url("https://accounts.example.com/signin");
+        assert_eq!(hits, vec![(id, UrlMatchKind::ExactHost)]);
     }
 
     #[test]

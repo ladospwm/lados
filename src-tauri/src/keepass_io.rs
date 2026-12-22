@@ -185,6 +185,24 @@ fn content_from(entry: &keepass::db::Entry) -> EntryContent {
         notes: entry.get(fields::NOTES).map(|notes| notes.replace("\r\n", "\n")),
         ..Default::default()
     };
+    // KeePass2Android / KeePassXC-style extra URLs (KP2A_URL, KP2A_URL_1, …).
+    let mut extra_keys: Vec<&String> = entry
+        .fields
+        .keys()
+        .filter(|name| {
+            let upper = name.to_ascii_uppercase();
+            upper == "KP2A_URL" || upper.starts_with("KP2A_URL_")
+        })
+        .collect();
+    extra_keys.sort();
+    for key in extra_keys {
+        if let Some(value) = entry.get(key) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                content.additional_urls.push(trimmed.to_string());
+            }
+        }
+    }
     if entry.times.expires == Some(true) {
         content.expiration_date = Some(entry.times.expiry.date());
     }
@@ -192,7 +210,14 @@ fn content_from(entry: &keepass::db::Entry) -> EntryContent {
     let mut names: Vec<&String> = entry
         .fields
         .keys()
-        .filter(|name| !fields::KNOWN_FIELDS.contains(&name.as_str()))
+        .filter(|name| {
+            if fields::KNOWN_FIELDS.contains(&name.as_str()) {
+                return false;
+            }
+            let upper = name.to_ascii_uppercase();
+            // Already mapped into additional_urls above.
+            !(upper == "KP2A_URL" || upper.starts_with("KP2A_URL_"))
+        })
         .collect();
     names.sort();
     for name in names {
@@ -312,6 +337,14 @@ fn write_content(entry: &mut keepass::db::Entry, content: &EntryContent) {
     entry.set_protected(fields::PASSWORD, content.password.clone());
     if let Some(url) = &content.url {
         entry.set_unprotected(fields::URL, url.clone());
+    }
+    for (index, url) in content.additional_urls.iter().enumerate() {
+        let key = if index == 0 {
+            "KP2A_URL".to_string()
+        } else {
+            format!("KP2A_URL_{index}")
+        };
+        entry.set_unprotected(&key, url.clone());
     }
     if let Some(notes) = &content.notes {
         entry.set_unprotected(fields::NOTES, notes.clone());
@@ -460,6 +493,7 @@ mod tests {
                         CustomField::named("TOTP", "otpauth://totp/x", true),
                         CustomField::named("Title", "clash", false),
                     ],
+                    ..Default::default()
                 },
             )
             .unwrap();

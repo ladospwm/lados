@@ -480,6 +480,7 @@ mod tests {
             template: "login".into(),
             schema_version: 1,
             custom_fields: vec![CustomField::named("PIN", "0000", true)],
+            ..Default::default()
         };
         vault.add_entry(Some(servers), content.clone()).unwrap();
         vault

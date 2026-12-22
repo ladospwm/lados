@@ -27,6 +27,8 @@
   let lastUrl = location.href;
   let positionRaf = 0;
   let misses = 0;
+  let pollTimer = null;
+  const POLL_MS = 1500;
 
   // -------------------------------------------------------------------------
   // Small DOM helpers built with DOM APIs only
@@ -353,18 +355,47 @@
   }
 
   function positionPill() {
-    if (!host) return;
+    if (!host || !pill) return;
     const anchor = (findLoginFields(false) || fields)?.password;
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
-    const width = pill ? pill.offsetWidth : 160;
-    const left = Math.max(6, Math.min(window.innerWidth - width - 6, rect.left));
-    const top = Math.max(6, rect.top - 40);
-    host.style.left = `${left}px`;
-    host.style.top = `${top}px`;
+    const width = pill.offsetWidth || 160;
+    const height = pill.offsetHeight || 32;
+    const gap = 6;
+    // Prefer to the right of the password field so we never cover username/email above it.
+    let left = rect.right + gap;
+    let top = rect.top + (rect.height - height) / 2;
+    if (left + width > window.innerWidth - 6) {
+      left = Math.max(6, Math.min(window.innerWidth - width - 6, rect.left));
+      top = rect.bottom + gap;
+    }
+    top = Math.max(6, Math.min(window.innerHeight - height - 6, top));
+    host.style.left = `${Math.round(left)}px`;
+    host.style.top = `${Math.round(top)}px`;
+  }
+
+  function stopPoll() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  /** While locked/offline, keep asking the bridge so unlock does not need a hover or reload. */
+  function ensurePoll() {
+    if (state !== "locked" && state !== "offline" && state !== "unpaired") {
+      stopPoll();
+      return;
+    }
+    if (pollTimer) return;
+    pollTimer = setInterval(() => {
+      if (state === "locked" || state === "offline" || state === "unpaired") refresh();
+      else stopPoll();
+    }, POLL_MS);
   }
 
   function teardown() {
+    stopPoll();
     if (host) host.remove();
     host = shadow = pill = pillLabel = pillChev = panel = null;
     matches = [];
@@ -391,7 +422,12 @@
       else hidePanel();
       return;
     }
-    if (state === "locked" || state === "offline" || state === "denied" || state === "unpaired") openApp();
+    if (state === "locked" || state === "offline" || state === "denied" || state === "unpaired") {
+      openApp();
+      // Unlock may finish while this tab stays open — poll until fill is available.
+      ensurePoll();
+      scheduleRefresh();
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -434,11 +470,13 @@
     if (response && response.ok && response.entries.length > 0) {
       matches = response.entries;
       state = "ready";
+      stopPoll();
       renderPill();
     } else if (response && (response.state === "locked" || response.state === "unpaired" || response.state === "offline")) {
       matches = [];
       state = response.state;
       renderPill();
+      ensurePoll();
     } else if (!steady) {
       // No saved login for this page: stay out of the way.
       teardown();
@@ -500,6 +538,25 @@
       scheduleRefresh();
     }
   });
+
+  // Close the picker when clicking away or pressing Escape.
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!panel || panel.hidden) return;
+      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+      if (path.includes(host) || path.includes(pill) || path.includes(panel)) return;
+      hidePanel();
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape") hidePanel();
+    },
+    true,
+  );
 
   start();
 })();
